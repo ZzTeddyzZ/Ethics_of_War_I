@@ -30,10 +30,13 @@ if (process.platform !== 'win32') {
 }
 
 const env = process.env;
+/** GitHub workflow annotations: makes failures visible in the run summary and via the REST API. */
+const annotate = (level, title, message) =>
+  console.log(`::${level} title=${title}::${String(message).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}`);
 const required = ['DESKTOP_INSTALLER_OLD', 'EXPECT_VERSION_OLD', 'EXPECT_COMMIT_SHORT'];
 for (const name of required) {
   if (!env[name]) {
-    console.error(`Missing required environment variable ${name}.`);
+    annotate('error', 'Smoke test configuration', `Missing required environment variable ${name}.`);
     process.exit(2);
   }
 }
@@ -74,6 +77,7 @@ async function step(name, body) {
     entry.status = 'FAIL';
     entry.error = String(error?.message ?? error).split('\n').slice(0, 6).join('\n');
     console.log(`  FAIL  ${name}\n        ${entry.error.split('\n').join('\n        ')}`);
+    annotate('error', `Smoke step failed: ${name}`, entry.error);
     throw error;
   } finally {
     entry.finishedAt = new Date().toISOString();
@@ -515,5 +519,7 @@ try {
   save();
 }
 
+const passed = report.steps.filter((entry) => entry.status === 'pass').length;
+annotate('notice', 'Desktop smoke verdict', `${report.verdict}: ${passed} of ${report.steps.length} steps passed`);
 console.log(`\nDesktop smoke verdict: ${report.verdict}`);
 if (fatal) process.exit(1);

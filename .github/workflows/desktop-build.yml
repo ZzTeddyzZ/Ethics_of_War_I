@@ -215,8 +215,17 @@ jobs:
           SMOKE_OUT: desktop-smoke
         run: |
           set -euo pipefail
-          export DESKTOP_INSTALLER_OLD="$(cygpath -w "$(ls "$PWD"/installers/release/*-x64-setup.exe)")"
-          export DESKTOP_INSTALLER_NEW="$(cygpath -w "$(ls "$PWD"/installers/upgrade/*-upgrade-test-*-x64-setup.exe)")"
+          # Artifacts keep the repository-relative folders they were uploaded from, so the
+          # installers sit below desktop-artifacts/ and desktop-smoke-installers/. Search.
+          release=$(find installers/release -name '*-x64-setup.exe' ! -name '*upgrade-test*' | head -n 1)
+          upgrade=$(find installers/upgrade -name '*-upgrade-test-*-x64-setup.exe' | head -n 1)
+          if [ -z "$release" ] || [ -z "$upgrade" ]; then
+            echo "::error::Installers not found after download."
+            find installers -type f
+            exit 1
+          fi
+          export DESKTOP_INSTALLER_OLD="$(cygpath -w "$(realpath "$release")")"
+          export DESKTOP_INSTALLER_NEW="$(cygpath -w "$(realpath "$upgrade")")"
           echo "Old installer: $DESKTOP_INSTALLER_OLD"
           echo "New installer: $DESKTOP_INSTALLER_NEW"
           node tests/desktop/smoke.mjs
