@@ -29,6 +29,9 @@ jobs:
     name: Build NSIS installer (Windows x64)
     runs-on: windows-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      checks: write # only for the Cargo.lock bootstrap transfer (see below)
     outputs:
       version: ${{ steps.collect.outputs.version }}
       short_commit: ${{ steps.collect.outputs.short_commit }}
@@ -138,6 +141,15 @@ jobs:
             npx tauri build --bundles nsis --config "$config"
           fi
           node scripts/desktop/collect-installer.mjs --out desktop-smoke-installers --version "$VERSION_NEW" --upgrade-test
+
+      - name: Publish generated Cargo.lock (bootstrap until it is committed)
+        if: ${{ steps.lock.outputs.locked == '' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node scripts/desktop/publish-cargo-lock.mjs
 
       - name: Upload release installer artifact
         uses: actions/upload-artifact@v4

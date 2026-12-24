@@ -115,9 +115,9 @@ function singleEntry() {
   const { entries } = ps('version');
   assert.equal(entries.length, 1, `expected exactly one installed ${PRODUCT} entry, found ${entries.length}`);
   const [entry] = entries;
-  const uninstaller = (entry.UninstallString || '').replace(/"/g, '').trim();
-  const installDir = entry.InstallLocation || path.dirname(uninstaller);
-  return { ...entry, uninstaller, installDir, exe: path.join(installDir, 'ethics-of-war-i.exe') };
+  const installDir = entry.InstallDir;
+  assert.ok(installDir, `could not determine the install folder from ${entry.RawInstallLocation} / ${entry.RawUninstallString}`);
+  return { ...entry, installDir, exe: path.join(installDir, 'ethics-of-war-i.exe') };
 }
 
 async function waitForProcessesGone(timeoutMs = 20000) {

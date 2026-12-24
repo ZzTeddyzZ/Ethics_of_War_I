@@ -40,6 +40,15 @@ function Emit($value) {
   $value | ConvertTo-Json -Compress -Depth 6
 }
 
+# Registry values for Windows Installer metadata can carry quotes and stray separators
+# (for example `.\"C:\...\"`). Keep only the drive-rooted path, without trailing separators.
+function ConvertTo-CleanPath([string]$raw) {
+  if (-not $raw) { return '' }
+  $match = [regex]::Match($raw, '[A-Za-z]:\\[^"]*')
+  if (-not $match.Success) { return '' }
+  return $match.Value.TrimEnd('\')
+}
+
 function Get-ProductEntries {
   $keys = @(
     'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
@@ -49,12 +58,17 @@ function Get-ProductEntries {
   Get-ItemProperty -Path $keys -ErrorAction SilentlyContinue |
     Where-Object { $_.DisplayName -eq $ProductName } |
     ForEach-Object {
+      $uninstallPath = ConvertTo-CleanPath $_.UninstallString
+      $installDir = ConvertTo-CleanPath $_.InstallLocation
+      if (-not $installDir -and $uninstallPath) { $installDir = Split-Path -Parent $uninstallPath }
       [pscustomobject]@{
         KeyName = $_.PSChildName
         DisplayName = $_.DisplayName
         DisplayVersion = $_.DisplayVersion
-        InstallLocation = $_.InstallLocation
-        UninstallString = $_.UninstallString
+        InstallDir = $installDir
+        UninstallPath = $uninstallPath
+        RawInstallLocation = $_.InstallLocation
+        RawUninstallString = $_.UninstallString
         Publisher = $_.Publisher
       }
     }
@@ -79,7 +93,7 @@ function Get-StartMenuShortcuts {
 
 function Get-AppProcesses {
   $entries = @(Get-ProductEntries)
-  $installDirs = @($entries | ForEach-Object { $_.InstallLocation } | Where-Object { $_ })
+  $installDirs = @($entries | ForEach-Object { $_.InstallDir } | Where-Object { $_ })
   Get-CimInstance Win32_Process | Where-Object {
     $exe = $_.ExecutablePath
     $inInstallDir = $false
@@ -135,9 +149,9 @@ switch ($Action) {
   'uninstall' {
     $entry = Get-ProductEntries | Select-Object -First 1
     if (-not $entry) { throw "no installed $ProductName entry to uninstall" }
-    $uninstaller = ($entry.UninstallString -replace '"', '').Trim()
-    $proc = Start-Process -FilePath $uninstaller -ArgumentList '/S' -PassThru -Wait
-    Emit @{ exitCode = $proc.ExitCode; uninstaller = $uninstaller }
+    if (-not $entry.UninstallPath -or -not (Test-Path $entry.UninstallPath)) { throw "uninstaller not found: $($entry.RawUninstallString)" }
+    $proc = Start-Process -FilePath $entry.UninstallPath -ArgumentList '/S' -PassThru -Wait
+    Emit @{ exitCode = $proc.ExitCode; uninstaller = $entry.UninstallPath }
   }
 
   'startmenu' {
