@@ -4,3 +4,9 @@ dist/
 verify.log
 *.log
 .DS_Store
+
+# Desktop build outputs (produced by the Windows workflow or local `npm run desktop:build`)
+/desktop-artifacts/
+/desktop-smoke/
+/desktop-smoke-installers/
+/installers/

@@ -1,0 +1,237 @@
+# Windows helper for the packaged-app smoke test (tests/desktop/smoke.mjs).
+#
+# Each -Action prints one compact JSON object on stdout and throws on failure.
+# Runs only on Windows. It performs real operations: silent NSIS install and
+# uninstall, registry and Start Menu inspection, process launch, Win32 window
+# maximize / restore / resize / close, and desktop screenshots.
+
+param(
+  [Parameter(Mandatory = $true)][string]$Action,
+  [string]$Path = '',
+  [int]$ProcessId = 0,
+  [string]$Op = '',
+  [int]$Width = 0,
+  [int]$Height = 0,
+  [int]$OtherPid = 0,
+  [string]$OutFile = '',
+  [string]$ProductName = 'Ethics of War I',
+  [string]$Identifier = 'com.confluencefoundry.ethicsofwar1',
+  [string]$DebugPort = '9222'
+)
+
+$ErrorActionPreference = 'Stop'
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class EowWin32 {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+}
+'@
+
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
+
+function Emit($value) {
+  $value | ConvertTo-Json -Compress -Depth 6
+}
+
+function Get-ProductEntries {
+  $keys = @(
+    'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+    'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+    'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+  )
+  Get-ItemProperty -Path $keys -ErrorAction SilentlyContinue |
+    Where-Object { $_.DisplayName -eq $ProductName } |
+    ForEach-Object {
+      [pscustomobject]@{
+        KeyName = $_.PSChildName
+        DisplayName = $_.DisplayName
+        DisplayVersion = $_.DisplayVersion
+        InstallLocation = $_.InstallLocation
+        UninstallString = $_.UninstallString
+        Publisher = $_.Publisher
+      }
+    }
+}
+
+function Get-StartMenuShortcuts {
+  $roots = @(
+    (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'),
+    (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs')
+  )
+  $shell = New-Object -ComObject WScript.Shell
+  foreach ($root in $roots) {
+    if (-not (Test-Path $root)) { continue }
+    Get-ChildItem -Path $root -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue |
+      Where-Object { $_.BaseName -like "*$ProductName*" } |
+      ForEach-Object {
+        $link = $shell.CreateShortcut($_.FullName)
+        [pscustomobject]@{ Path = $_.FullName; Target = $link.TargetPath; Arguments = $link.Arguments }
+      }
+  }
+}
+
+function Get-AppProcesses {
+  $entries = @(Get-ProductEntries)
+  $installDirs = @($entries | ForEach-Object { $_.InstallLocation } | Where-Object { $_ })
+  Get-CimInstance Win32_Process | Where-Object {
+    $exe = $_.ExecutablePath
+    $inInstallDir = $false
+    if ($exe) {
+      foreach ($dir in $installDirs) {
+        if ($exe.StartsWith($dir, [StringComparison]::OrdinalIgnoreCase)) { $inInstallDir = $true }
+      }
+    }
+    # WebView2 helper processes use a data folder named after the identifier.
+    $inDataDir = [bool]($_.CommandLine -and $_.CommandLine.Contains($Identifier))
+    $inInstallDir -or $inDataDir
+  } | ForEach-Object {
+    [pscustomobject]@{ ProcessId = $_.ProcessId; Name = $_.Name; ExecutablePath = $_.ExecutablePath }
+  }
+}
+
+function Get-WindowInfo([int]$TargetPid) {
+  $proc = Get-Process -Id $TargetPid
+  $handle = $proc.MainWindowHandle
+  if ($handle -eq [IntPtr]::Zero) { throw "process $TargetPid has no main window yet" }
+  $rect = New-Object EowWin32+RECT
+  [void][EowWin32]::GetWindowRect($handle, [ref]$rect)
+  [pscustomobject]@{
+    Handle = [int64]$handle
+    Title = $proc.MainWindowTitle
+    Left = $rect.Left
+    Top = $rect.Top
+    Width = $rect.Right - $rect.Left
+    Height = $rect.Bottom - $rect.Top
+    Maximized = [EowWin32]::IsZoomed($handle)
+  }
+}
+
+function Wait-ForMainWindow([int]$TargetPid, [int]$TimeoutSeconds = 60) {
+  $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+  while ((Get-Date) -lt $deadline) {
+    try { return Get-WindowInfo $TargetPid } catch { Start-Sleep -Milliseconds 500 }
+  }
+  throw "timed out waiting for a main window for process $TargetPid"
+}
+
+switch ($Action) {
+  'version' {
+    Emit @{ entries = @(Get-ProductEntries) }
+  }
+
+  'install' {
+    if (-not (Test-Path $Path)) { throw "installer not found: $Path" }
+    $proc = Start-Process -FilePath $Path -ArgumentList '/S' -PassThru -Wait
+    Emit @{ exitCode = $proc.ExitCode }
+  }
+
+  'uninstall' {
+    $entry = Get-ProductEntries | Select-Object -First 1
+    if (-not $entry) { throw "no installed $ProductName entry to uninstall" }
+    $uninstaller = ($entry.UninstallString -replace '"', '').Trim()
+    $proc = Start-Process -FilePath $uninstaller -ArgumentList '/S' -PassThru -Wait
+    Emit @{ exitCode = $proc.ExitCode; uninstaller = $uninstaller }
+  }
+
+  'startmenu' {
+    Emit @{ shortcuts = @(Get-StartMenuShortcuts) }
+  }
+
+  'processes' {
+    Emit @{ processes = @(Get-AppProcesses) }
+  }
+
+  'launch' {
+    if (-not (Test-Path $Path)) { throw "executable not found: $Path" }
+    # Test-only: exposes the WebView2 DevTools protocol so the smoke test can attach,
+    # and makes WebGL use SwiftShader on a GPU-less CI VM. Set in this process only;
+    # the shipped application does not read it.
+    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$DebugPort --remote-allow-origins=* --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist"
+    $proc = Start-Process -FilePath $Path -PassThru
+    Emit @{ pid = $proc.Id }
+  }
+
+  'launch-from-start-menu' {
+    # Launches the Start Menu shortcut exactly as a user would (ShellExecute on the .lnk).
+    # The environment is inherited from Explorer, so no DevTools flags are set here.
+    $shortcut = Get-StartMenuShortcuts | Select-Object -First 1
+    if (-not $shortcut) { throw "no Start Menu shortcut for $ProductName" }
+    Start-Process -FilePath $shortcut.Path
+    $deadline = (Get-Date).AddSeconds(60)
+    $found = $null
+    while (-not $found -and (Get-Date) -lt $deadline) {
+      Start-Sleep -Milliseconds 500
+      $found = Get-AppProcesses | Where-Object { $_.ExecutablePath -and $_.ExecutablePath -eq $shortcut.Target } | Select-Object -First 1
+    }
+    if (-not $found) { throw "Start Menu shortcut did not launch $($shortcut.Target)" }
+    $window = Wait-ForMainWindow $found.ProcessId
+    Emit @{ pid = $found.ProcessId; shortcut = $shortcut.Path; target = $shortcut.Target; title = $window.Title }
+  }
+
+  'window' {
+    $info = Wait-ForMainWindow $ProcessId
+    $handle = [IntPtr]$info.Handle
+    switch ($Op) {
+      'state' { }
+      'maximize' { [void][EowWin32]::ShowWindow($handle, 3); Start-Sleep -Milliseconds 800 }
+      'restore' { [void][EowWin32]::ShowWindow($handle, 9); Start-Sleep -Milliseconds 800 }
+      'size' {
+        # SWP_NOMOVE (0x0002) | SWP_NOZORDER (0x0004)
+        [void][EowWin32]::SetWindowPos($handle, [IntPtr]::Zero, 0, 0, $Width, $Height, 0x0006)
+        Start-Sleep -Milliseconds 800
+      }
+      'close' {
+        # Ask the window to close, as the title-bar close button does.
+        $proc = Get-Process -Id $ProcessId
+        [void]$proc.CloseMainWindow()
+      }
+      default { throw "unknown window op: $Op" }
+    }
+    if ($Op -ne 'close') { $info = Get-WindowInfo $ProcessId }
+    Emit $info
+  }
+
+  'screenshot' {
+    $info = Wait-ForMainWindow $ProcessId
+    $bitmap = New-Object System.Drawing.Bitmap $info.Width, $info.Height
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    $graphics.CopyFromScreen($info.Left, $info.Top, 0, 0, $bitmap.Size)
+    $bitmap.Save($OutFile, [System.Drawing.Imaging.ImageFormat]::Png)
+    $graphics.Dispose(); $bitmap.Dispose()
+    Emit @{ file = $OutFile; width = $info.Width; height = $info.Height }
+  }
+
+  'focus-away' {
+    # Opens another window and activates it, so the game window loses focus.
+    $other = Start-Process -FilePath 'notepad.exe' -PassThru
+    Start-Sleep -Seconds 2
+    $shell = New-Object -ComObject WScript.Shell
+    [void]$shell.AppActivate($other.Id)
+    Start-Sleep -Seconds 1
+    Emit @{ otherPid = $other.Id }
+  }
+
+  'focus-back' {
+    $shell = New-Object -ComObject WScript.Shell
+    [void]$shell.AppActivate($ProcessId)
+    Start-Sleep -Seconds 1
+    if ($OtherPid -gt 0) { Stop-Process -Id $OtherPid -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 1
+    [void]$shell.AppActivate($ProcessId)
+    Emit @{ activated = $ProcessId }
+  }
+
+  'kill' {
+    Stop-Process -Id $ProcessId -Force -ErrorAction SilentlyContinue
+    Emit @{ killed = $ProcessId }
+  }
+
+  default { throw "unknown action: $Action" }
+}
