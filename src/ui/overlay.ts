@@ -1,3 +1,5 @@
+import { formatBuildLabel } from '../buildInfo.ts';
+
 export type OverlayMode = 'loading' | 'ready' | 'paused' | 'running' | 'disposed' | 'error';
 
 export interface OverlaySnapshot {
@@ -60,7 +62,15 @@ export function createGameOverlay(container: HTMLElement, callbacks: OverlayCall
   const levelRow = createStatusRow('Level');
   const stateRow = createStatusRow('Runtime');
   const captureRow = createStatusRow('Capture');
-  statusList.append(engineRow.dt, engineRow.dd, levelRow.dt, levelRow.dd, stateRow.dt, stateRow.dd, captureRow.dt, captureRow.dd);
+  const buildRow = createStatusRow('Build');
+  buildRow.dd.textContent = formatBuildLabel();
+  statusList.append(
+    engineRow.dt, engineRow.dd,
+    levelRow.dt, levelRow.dd,
+    stateRow.dt, stateRow.dd,
+    captureRow.dt, captureRow.dd,
+    buildRow.dt, buildRow.dd,
+  );
 
   const controlsBox = document.createElement('p');
   controlsBox.className = 'eow-controls';

@@ -6,8 +6,22 @@ import {
 } from '../../vendor/ethics-i-engine/engine/index.ts';
 
 /**
- * Collects every keyboard code bound by default in the first-person and weapon
- * action maps. Non-keyboard codes (Mouse*, Wheel*) are excluded.
+ * Physical controls that the engine reports through its input sources but that
+ * are not keyboard keys: mouse buttons and wheel notches (see the `InputCode`
+ * documentation in the engine's input source module).
+ */
+const NON_KEYBOARD_CODE = /^(Mouse\d+|WheelUp|WheelDown)$/;
+
+/** True for `KeyboardEvent.code` values, false for mouse buttons and wheel notches. */
+export function isKeyboardCode(code: InputCode): boolean {
+  return !NON_KEYBOARD_CODE.test(code);
+}
+
+/**
+ * Collects every keyboard code bound in the supplied action maps. The set is
+ * derived from the bindings themselves rather than from key-name patterns, so
+ * every configured control is protected, including Shift, number-row weapon
+ * slots, developer function keys, and any keys added by the engine later.
  */
 export function collectKeyboardCodes(bindingMaps: readonly BindingMap[]): ReadonlySet<InputCode> {
   const codes = new Set<InputCode>();
@@ -15,9 +29,7 @@ export function collectKeyboardCodes(bindingMaps: readonly BindingMap[]): Readon
     for (const bound of Object.values(map)) {
       if (!bound) continue;
       for (const code of bound) {
-        if (code.startsWith('Key') || code.startsWith('Arrow') || code === 'Space' || code === 'Enter') {
-          codes.add(code);
-        }
+        if (isKeyboardCode(code)) codes.add(code);
       }
     }
   }
@@ -51,11 +63,15 @@ export interface RepeatKeyTarget {
  * Prevents OS key-repeat events (`event.repeat === true`) from re-arming cleared
  * held keys after pointer-capture loss and resume.
  *
- * Upstream `InputSystem.setEnabled(true)` clears held keys on resume, but
- * `BrowserInputSource.handleKeyDown` currently forwards repeated keydown events
- * without checking `event.repeat`. Filtering repeated keydowns in the capture
- * phase guarantees that a key physically held across pause/resume cannot keep
- * moving the player until released and freshly pressed.
+ * Upstream `InputSystem.setEnabled(false)` clears held keys, but
+ * `BrowserInputSource.handleKeyDown` forwards repeated keydown events without
+ * checking `event.repeat`. Filtering repeated keydowns in the capture phase
+ * means a key physically held across pause/resume cannot keep driving the
+ * player, or re-select weapons, until it is released and freshly pressed.
+ *
+ * This is a game-level workaround. Remove it only after the upstream correction
+ * is merged into Ethics I Engine and verified against the reproduction in
+ * `docs/upstream/`.
  */
 export function installRepeatKeyGuard(
   target: RepeatKeyTarget,

@@ -236,12 +236,13 @@ await check('pauses on lost pointer capture, forgets held keys, and resumes with
   assert.deepEqual(stillPaused.playerPosition, paused.playerPosition);
   await shot(page, 'paused');
 
-  // Resume while KeyW is STILL physically down, and also emit a synthetic OS auto-repeat event.
+  // Resume while KeyW is STILL physically down. Pressing an already-down key through
+  // Playwright sends a genuine auto-repeat keydown (CDP autoRepeat: true, so event.repeat
+  // is true), which is what the OS sends for a held key. A synthetic event would not
+  // exercise the same path in the browser's input pipeline.
   await page.getByRole('button', { name: 'Resume' }).click();
   await waitForState(page, 'running');
-  await page.evaluate(() => {
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', repeat: true, bubbles: true }));
-  });
+  await page.keyboard.down('KeyW');
 
   assert.equal((await snapshot(page)).forwardHeld, false, 'stale held key must not re-arm on resume or OS repeat');
   await page.waitForFunction(() => {
