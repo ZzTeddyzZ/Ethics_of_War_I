@@ -32,6 +32,11 @@ public static class EowWin32 {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 }
 '@
@@ -284,21 +289,45 @@ switch ($Action) {
   }
 
   'focus-back' {
-    # Restores the game window, closes the helper window, and verifies the foreground process.
+    # Restores the game window, closes the helper window, and makes the game the foreground window.
+    # Two routes, each verified: (1) attach this thread to the foreground thread and bring the game
+    # forward; (2) click the game's title bar. The title bar is non-client area, so the click never
+    # reaches the game. Plain SetForegroundWindow is blocked by the foreground lock on this session.
     $info = Wait-ForMainWindow $ProcessId
     $handle = [IntPtr]$info.Handle
     [void][EowWin32]::ShowWindow($handle, 9)  # SW_RESTORE
     if ($OtherPid -gt 0) { Stop-Process -Id $OtherPid -Force -ErrorAction SilentlyContinue }
-    $shell = New-Object -ComObject WScript.Shell
-    $deadline = (Get-Date).AddSeconds(8)
+    Start-Sleep -Milliseconds 800
+
     $foreground = Get-ForegroundPid
-    while ($foreground -ne $ProcessId -and (Get-Date) -lt $deadline) {
+    if ($foreground -ne $ProcessId) {
+      $fg = [EowWin32]::GetForegroundWindow()
+      [uint32]$ignored = 0
+      $fgThread = [EowWin32]::GetWindowThreadProcessId($fg, [ref]$ignored)
+      $me = [EowWin32]::GetCurrentThreadId()
+      if ($fgThread -ne $me) { [void][EowWin32]::AttachThreadInput($me, $fgThread, $true) }
+      [void][EowWin32]::BringWindowToTop($handle)
       [void][EowWin32]::SetForegroundWindow($handle)
-      [void]$shell.AppActivate($ProcessId)
-      Start-Sleep -Milliseconds 300
+      if ($fgThread -ne $me) { [void][EowWin32]::AttachThreadInput($me, $fgThread, $false) }
+      Start-Sleep -Milliseconds 800
       $foreground = Get-ForegroundPid
     }
-    Emit @{ activated = $ProcessId; foregroundAfter = $foreground; focusReturned = ($foreground -eq $ProcessId) }
+    $clicked = $false
+    if ($foreground -ne $ProcessId) {
+      $rect = New-Object EowWin32+RECT
+      [void][EowWin32]::GetWindowRect($handle, [ref]$rect)
+      $x = [int](($rect.Left + $rect.Right) / 2)
+      $y = [int]($rect.Top + 12)
+      [void][EowWin32]::SetCursorPos($x, $y)
+      Start-Sleep -Milliseconds 200
+      [EowWin32]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)  # LEFTDOWN
+      Start-Sleep -Milliseconds 80
+      [EowWin32]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)  # LEFTUP
+      $clicked = $true
+      Start-Sleep -Milliseconds 800
+      $foreground = Get-ForegroundPid
+    }
+    Emit @{ activated = $ProcessId; titleBarClick = $clicked; foregroundAfter = $foreground; focusReturned = ($foreground -eq $ProcessId) }
   }
 
   'kill' {
