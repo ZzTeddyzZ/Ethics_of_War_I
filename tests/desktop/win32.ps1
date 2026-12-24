@@ -12,7 +12,6 @@ param(
   [string]$Op = '',
   [int]$Width = 0,
   [int]$Height = 0,
-  [int]$OtherPid = 0,
   [string]$OutFile = '',
   [string]$ProductName = 'Ethics of War I',
   [string]$Identifier = 'com.confluencefoundry.ethicsofwar1',
@@ -31,6 +30,7 @@ public static class EowWin32 {
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 }
 '@
@@ -251,34 +251,34 @@ switch ($Action) {
   }
 
   'focus-away' {
-    # Opens another window and activates it, so the game window loses focus. Focus is verified
-    # (foreground process), because on a CI session activation can silently fail.
-    $before = Get-ForegroundPid
-    $other = Start-Process -FilePath 'notepad.exe' -PassThru
-    Start-Sleep -Seconds 2
-    $shell = New-Object -ComObject WScript.Shell
-    [void]$shell.AppActivate($other.Id)
+    # Deactivates the game window by minimising it. Another window (or the shell) takes activation,
+    # and WebView2 should report the page as blurred. Alt-Tab style switching to a separate app is
+    # not used: on a non-interactive CI session, Windows' foreground lock prevents it (observed
+    # in run 51684965525, where AppActivate did not move focus).
+    $info = Wait-ForMainWindow $ProcessId
+    $handle = [IntPtr]$info.Handle
+    [void][EowWin32]::ShowWindow($handle, 6)  # SW_MINIMIZE
     $deadline = (Get-Date).AddSeconds(8)
     $foreground = Get-ForegroundPid
-    while ($foreground -ne $other.Id -and (Get-Date) -lt $deadline) {
+    while ($foreground -eq $ProcessId -and (Get-Date) -lt $deadline) {
       Start-Sleep -Milliseconds 300
       $foreground = Get-ForegroundPid
     }
-    Emit @{ otherPid = $other.Id; foregroundBefore = $before; foregroundAfter = $foreground; focusMoved = ($foreground -eq $other.Id) }
+    Emit @{ method = 'minimize'; foregroundAfter = $foreground; focusMoved = ($foreground -ne $ProcessId) }
   }
 
   'focus-back' {
+    # Restores the game window and asks for activation, then verifies the foreground process.
+    $info = Wait-ForMainWindow $ProcessId
+    $handle = [IntPtr]$info.Handle
+    [void][EowWin32]::ShowWindow($handle, 9)  # SW_RESTORE
     $shell = New-Object -ComObject WScript.Shell
-    [void]$shell.AppActivate($ProcessId)
-    Start-Sleep -Seconds 1
-    if ($OtherPid -gt 0) { Stop-Process -Id $OtherPid -Force -ErrorAction SilentlyContinue }
-    Start-Sleep -Seconds 1
-    [void]$shell.AppActivate($ProcessId)
     $deadline = (Get-Date).AddSeconds(8)
     $foreground = Get-ForegroundPid
     while ($foreground -ne $ProcessId -and (Get-Date) -lt $deadline) {
-      Start-Sleep -Milliseconds 300
+      [void][EowWin32]::SetForegroundWindow($handle)
       [void]$shell.AppActivate($ProcessId)
+      Start-Sleep -Milliseconds 300
       $foreground = Get-ForegroundPid
     }
     Emit @{ activated = $ProcessId; foregroundAfter = $foreground; focusReturned = ($foreground -eq $ProcessId) }

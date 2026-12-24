@@ -158,7 +158,6 @@ async function attachToWebView(timeoutMs = 90000) {
 }
 
 let appPid = null;
-let otherPid = null;
 let browser = null;
 let page = null;
 let fatal = null;
@@ -418,19 +417,17 @@ async function main() {
 
   await step('losing window focus pauses or disables input; regaining focus allows a fresh resume', async () => {
     await ensureRunning();
-    const focusAway = ps('focus-away');
-    otherPid = focusAway.otherPid;
-    // Harness check first: if the foreground window did not change, the page was never unfocused
+    const focusAway = ps('focus-away', { ProcessId: appPid });
+    // Harness check first: if the game window never lost activation, the page was never unfocused
     // and the result below says nothing about the game.
     assert.equal(focusAway.focusMoved, true,
-      `could not move focus to another window on this runner (foreground pid ${focusAway.foregroundAfter}, expected ${otherPid})`);
+      `the game window did not lose activation after minimising (foreground pid ${focusAway.foregroundAfter}, game pid ${appPid})`);
     await sleep(1500);
     const away = await snapshot();
     const pageHasFocus = await page.evaluate(() => document.hasFocus()).catch(() => 'unavailable');
     assert.ok(away.runtimeState === 'paused' || away.inputEnabled === false,
       `input stayed live while another window was focused (document.hasFocus() = ${pageHasFocus}, runtime ${away.runtimeState}, input ${away.inputEnabled})`);
-    const back = ps('focus-back', { ProcessId: appPid, OtherPid: otherPid });
-    otherPid = null;
+    const back = ps('focus-back', { ProcessId: appPid });
     assert.equal(back.focusReturned, true, `focus did not return to the game (foreground pid ${back.foregroundAfter})`);
     assert.equal(back.activated, appPid);
     await sleep(800);
@@ -550,9 +547,6 @@ try {
     try { ps('screenshot', { ProcessId: appPid, OutFile: path.join(outDir, 'failure-desktop.png') }); } catch { /* best effort */ }
   }
 } finally {
-  if (otherPid) {
-    try { ps('kill', { ProcessId: otherPid }); } catch { /* best effort */ }
-  }
   if (appPid) {
     try { ps('kill', { ProcessId: appPid }); } catch { /* best effort */ }
   }
