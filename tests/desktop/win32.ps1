@@ -30,6 +30,8 @@ public static class EowWin32 {
   [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 }
 '@
 
@@ -108,6 +110,14 @@ function Get-AppProcesses {
   } | ForEach-Object {
     [pscustomobject]@{ ProcessId = $_.ProcessId; Name = $_.Name; ExecutablePath = $_.ExecutablePath }
   }
+}
+
+function Get-ForegroundPid {
+  $handle = [EowWin32]::GetForegroundWindow()
+  if ($handle -eq [IntPtr]::Zero) { return 0 }
+  [uint32]$owner = 0
+  [void][EowWin32]::GetWindowThreadProcessId($handle, [ref]$owner)
+  return [int]$owner
 }
 
 function Get-WindowInfo([int]$TargetPid) {
@@ -241,13 +251,20 @@ switch ($Action) {
   }
 
   'focus-away' {
-    # Opens another window and activates it, so the game window loses focus.
+    # Opens another window and activates it, so the game window loses focus. Focus is verified
+    # (foreground process), because on a CI session activation can silently fail.
+    $before = Get-ForegroundPid
     $other = Start-Process -FilePath 'notepad.exe' -PassThru
     Start-Sleep -Seconds 2
     $shell = New-Object -ComObject WScript.Shell
     [void]$shell.AppActivate($other.Id)
-    Start-Sleep -Seconds 1
-    Emit @{ otherPid = $other.Id }
+    $deadline = (Get-Date).AddSeconds(8)
+    $foreground = Get-ForegroundPid
+    while ($foreground -ne $other.Id -and (Get-Date) -lt $deadline) {
+      Start-Sleep -Milliseconds 300
+      $foreground = Get-ForegroundPid
+    }
+    Emit @{ otherPid = $other.Id; foregroundBefore = $before; foregroundAfter = $foreground; focusMoved = ($foreground -eq $other.Id) }
   }
 
   'focus-back' {
@@ -257,7 +274,14 @@ switch ($Action) {
     if ($OtherPid -gt 0) { Stop-Process -Id $OtherPid -Force -ErrorAction SilentlyContinue }
     Start-Sleep -Seconds 1
     [void]$shell.AppActivate($ProcessId)
-    Emit @{ activated = $ProcessId }
+    $deadline = (Get-Date).AddSeconds(8)
+    $foreground = Get-ForegroundPid
+    while ($foreground -ne $ProcessId -and (Get-Date) -lt $deadline) {
+      Start-Sleep -Milliseconds 300
+      [void]$shell.AppActivate($ProcessId)
+      $foreground = Get-ForegroundPid
+    }
+    Emit @{ activated = $ProcessId; foregroundAfter = $foreground; focusReturned = ($foreground -eq $ProcessId) }
   }
 
   'kill' {

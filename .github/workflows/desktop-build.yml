@@ -47,7 +47,7 @@ jobs:
       artifact_name: ${{ steps.names.outputs.artifact_name }}
     steps:
       - name: Check out repository and pinned engine submodule
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: recursive
 
@@ -60,7 +60,7 @@ jobs:
           test -z "$(git -C vendor/ethics-i-engine status --porcelain)"
 
       - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -163,7 +163,7 @@ jobs:
           node scripts/desktop/publish-cargo-lock.mjs
 
       - name: Upload release installer artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.names.outputs.artifact_name }}
           path: |
@@ -175,7 +175,7 @@ jobs:
 
       - name: Upload smoke-test upgrade installer
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_smoke }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: desktop-smoke-installers-${{ github.run_id }}
           path: |
@@ -206,10 +206,10 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Check out repository (no submodule needed for the smoke test)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -218,13 +218,13 @@ jobs:
         run: npm ci
 
       - name: Download release installer
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: ${{ needs.build.outputs.artifact_name }}
           path: installers/release
 
       - name: Download smoke-test upgrade installer
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: desktop-smoke-installers-${{ github.run_id }}
           path: installers/upgrade
@@ -255,7 +255,7 @@ jobs:
 
       - name: Upload smoke-test report and screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: desktop-smoke-report-${{ needs.build.outputs.version }}-${{ needs.build.outputs.short_commit }}
           path: desktop-smoke

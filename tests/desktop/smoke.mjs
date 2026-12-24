@@ -420,11 +420,18 @@ async function main() {
     await ensureRunning();
     const focusAway = ps('focus-away');
     otherPid = focusAway.otherPid;
+    // Harness check first: if the foreground window did not change, the page was never unfocused
+    // and the result below says nothing about the game.
+    assert.equal(focusAway.focusMoved, true,
+      `could not move focus to another window on this runner (foreground pid ${focusAway.foregroundAfter}, expected ${otherPid})`);
     await sleep(1500);
     const away = await snapshot();
-    assert.ok(away.runtimeState === 'paused' || away.inputEnabled === false, 'input stayed live while the game window was not focused');
+    const pageHasFocus = await page.evaluate(() => document.hasFocus()).catch(() => 'unavailable');
+    assert.ok(away.runtimeState === 'paused' || away.inputEnabled === false,
+      `input stayed live while another window was focused (document.hasFocus() = ${pageHasFocus}, runtime ${away.runtimeState}, input ${away.inputEnabled})`);
     const back = ps('focus-back', { ProcessId: appPid, OtherPid: otherPid });
     otherPid = null;
+    assert.equal(back.focusReturned, true, `focus did not return to the game (foreground pid ${back.foregroundAfter})`);
     assert.equal(back.activated, appPid);
     await sleep(800);
     await ensureRunning();
