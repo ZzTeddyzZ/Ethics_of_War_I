@@ -296,8 +296,11 @@ async function main() {
 
   await step('the rendered scene has real 3D colour variety (not a blank or white screen)', async () => {
     const image = await page.screenshot({ type: 'png' });
+    // Decode without fetch(): the application's CSP (connect-src 'self' ipc:) correctly blocks
+    // data: URLs, and that restriction should stay exactly as shipped.
     const colours = await page.evaluate(async (base64) => {
-      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+      const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
       const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
       const ctx = canvas.getContext('2d');
       ctx.drawImage(bitmap, 0, 0);
