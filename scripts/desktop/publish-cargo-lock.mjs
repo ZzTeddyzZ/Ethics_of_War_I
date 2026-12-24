@@ -8,7 +8,7 @@
  * can reassemble it with scripts/desktop/restore-cargo-lock.mjs. The lockfile is
  * then committed on the branch and this step stops running.
  *
- * Requires GH_TOKEN and GITHUB_REPOSITORY / GITHUB_SHA (GitHub Actions) and the
+ * Requires GH_TOKEN, GITHUB_REPOSITORY and SOURCE_SHA (the PR head, not the merge commit) and the
  * `checks: write` permission.
  */
 import { execFileSync } from 'node:child_process';
@@ -22,8 +22,8 @@ const lockPath = path.join(root, 'src-tauri/Cargo.lock');
 if (!existsSync(lockPath)) throw new Error(`no lockfile at ${lockPath}`);
 
 const repo = process.env.GITHUB_REPOSITORY;
-const sha = process.env.GITHUB_SHA;
-if (!repo || !sha) throw new Error('GITHUB_REPOSITORY and GITHUB_SHA are required');
+const sha = process.env.SOURCE_SHA || process.env.GITHUB_SHA;
+if (!repo || !sha) throw new Error('GITHUB_REPOSITORY and SOURCE_SHA (or GITHUB_SHA) are required');
 
 const encoded = gzipSync(readFileSync(lockPath)).toString('base64');
 const CHUNK = 60000; // GitHub check-run output text is limited to 65,535 characters.

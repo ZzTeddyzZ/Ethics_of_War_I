@@ -11,7 +11,7 @@
  *       check upgrades. It is never published as a release.
  *
  * Environment (GitHub Actions sets these; they are optional locally):
- *   GITHUB_SHA, GITHUB_REF, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_SERVER_URL,
+ *   SOURCE_SHA (PR head; falls back to GITHUB_SHA), GITHUB_REF, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_SERVER_URL,
  *   GITHUB_REPOSITORY, GITHUB_OUTPUT
  */
 import { createHash } from 'node:crypto';
@@ -36,7 +36,7 @@ const tauriConfig = JSON.parse(readFileSync(path.join(root, 'src-tauri/tauri.con
 const identifier = tauriConfig.identifier;
 
 const sourceCommit =
-  process.env.GITHUB_SHA ?? execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+  process.env.SOURCE_SHA ?? process.env.GITHUB_SHA ?? execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
 const shortCommit = sourceCommit.slice(0, 7);
 const engineCommit = execFileSync('git', ['-C', 'vendor/ethics-i-engine', 'rev-parse', 'HEAD'], {
   cwd: root,

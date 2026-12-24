@@ -158,6 +158,27 @@ switch ($Action) {
     Emit @{ shortcuts = @(Get-StartMenuShortcuts) }
   }
 
+  'diagnose' {
+    # Read-only evidence for a failed DevTools attach: which processes exist, whether the
+    # WebView2 helpers received the remote-debugging flag, and what is listening on the port.
+    $appProcs = @(Get-CimInstance Win32_Process | Where-Object {
+      ($_.ExecutablePath -and $_.ExecutablePath -like '*Ethics of War I*') -or
+      ($_.CommandLine -and $_.CommandLine.Contains($Identifier))
+    } | ForEach-Object {
+      $cmd = [string]$_.CommandLine
+      [pscustomobject]@{
+        ProcessId = $_.ProcessId
+        Name = $_.Name
+        HasRemoteDebugFlag = $cmd.Contains('remote-debugging-port')
+        CommandLineStart = $cmd.Substring(0, [Math]::Min(160, $cmd.Length))
+      }
+    })
+    $listeners = @(Get-NetTCPConnection -State Listen -LocalPort ([int]$DebugPort) -ErrorAction SilentlyContinue |
+      ForEach-Object { [pscustomobject]@{ LocalAddress = $_.LocalAddress; OwningProcess = $_.OwningProcess } })
+    $envSet = [bool]$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+    Emit @{ processes = $appProcs; listeners = $listeners; debugPortListening = ($listeners.Count -gt 0); parentEnvHasWebView2Args = $envSet }
+  }
+
   'processes' {
     Emit @{ processes = @(Get-AppProcesses) }
   }

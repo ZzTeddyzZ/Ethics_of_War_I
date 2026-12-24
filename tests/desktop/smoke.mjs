@@ -45,13 +45,14 @@ const outDir = path.resolve(env.SMOKE_OUT || 'desktop-smoke');
 mkdirSync(outDir, { recursive: true });
 const psScript = path.resolve(import.meta.dirname, 'win32.ps1');
 const DEBUG_PORT = 9222;
+const IDENTIFIER = 'com.confluencefoundry.ethicsofwar1';
 const PRODUCT = 'Ethics of War I';
 
 const report = {
   startedAt: new Date().toISOString(),
   os: process.env.RUNNER_OS || 'Windows',
   runner: process.env.RUNNER_NAME || 'local',
-  sourceCommit: process.env.GITHUB_SHA || 'unknown',
+  sourceCommit: process.env.SOURCE_SHA || process.env.GITHUB_SHA || 'unknown',
   expectedVersionOld: env.EXPECT_VERSION_OLD,
   expectedVersionNew: env.EXPECT_VERSION_NEW || null,
   expectedCommitShort: env.EXPECT_COMMIT_SHORT,
@@ -125,10 +126,21 @@ async function waitForProcessesGone(timeoutMs = 20000) {
 }
 
 async function attachToWebView(timeoutMs = 90000) {
-  await waitFor('DevTools endpoint', async () => {
-    const response = await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/version`);
-    return response.ok;
-  }, timeoutMs);
+  try {
+    await waitFor('DevTools endpoint', async () => {
+      const response = await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/version`);
+      return response.ok;
+    }, timeoutMs);
+  } catch (error) {
+    // Record evidence for the next run before failing: process command lines and the port state.
+    try {
+      const diagnosis = ps('diagnose', { DebugPort: DEBUG_PORT, Identifier: IDENTIFIER });
+      annotate('warning', 'DevTools diagnosis', JSON.stringify(diagnosis).slice(0, 4000));
+    } catch (diagError) {
+      annotate('warning', 'DevTools diagnosis failed', String(diagError.message).slice(0, 1000));
+    }
+    throw error;
+  }
   const browser = await chromium.connectOverCDP(`http://127.0.0.1:${DEBUG_PORT}`);
   const context = browser.contexts()[0];
   const page = await waitFor('the game page', () => {

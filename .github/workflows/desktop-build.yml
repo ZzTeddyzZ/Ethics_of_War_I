@@ -5,6 +5,11 @@ name: Desktop build (Windows)
 #
 # Artifacts only: this workflow never creates a GitHub Release. Releases come later.
 
+# SOURCE_SHA is the commit that was built and tested. On pull_request events GITHUB_SHA is a
+# synthetic merge commit, so use the PR head instead.
+env:
+  SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
 on:
   pull_request:
     branches: [main]
@@ -180,7 +185,7 @@ jobs:
             echo "## Windows installer build"
             echo ""
             echo "- Application version: \`${{ steps.collect.outputs.version }}\`"
-            echo "- Source commit: \`${GITHUB_SHA}\`"
+            echo "- Source commit: \`${SOURCE_SHA}\`"
             echo "- Installer: \`${{ steps.collect.outputs.installer }}\`"
             echo "- SHA-256: \`${{ steps.collect.outputs.sha256 }}\`"
             echo "- Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
