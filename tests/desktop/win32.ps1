@@ -10,6 +10,7 @@ param(
   [string]$Path = '',
   [int]$ProcessId = 0,
   [string]$Op = '',
+  [int]$OtherPid = 0,
   [int]$Width = 0,
   [int]$Height = 0,
   [string]$OutFile = '',
@@ -251,10 +252,19 @@ switch ($Action) {
   }
 
   'focus-away' {
-    # Deactivates the game window by minimising it. Another window (or the shell) takes activation,
-    # and WebView2 should report the page as blurred. Alt-Tab style switching to a separate app is
-    # not used: on a non-interactive CI session, Windows' foreground lock prevents it (observed
-    # in run 51684965525, where AppActivate did not move focus).
+    # Deactivates the game window. A second top-level window must exist for activation to move
+    # to. A plain powershell.exe process is used, because its PID is the window's owner (a Store
+    # app launcher such as notepad.exe may exit and leave a window owned by another PID). After
+    # the game window is minimised, the system activates the topmost remaining window.
+    # Verified: the foreground window must change. AppActivate is not used; on a non-interactive
+    # session Windows' foreground lock prevents it from moving focus.
+    $helper = Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile', '-NoLogo', '-Command', 'Start-Sleep -Seconds 300' -PassThru
+    $helperDeadline = (Get-Date).AddSeconds(15)
+    while ($helper.MainWindowHandle -eq [IntPtr]::Zero -and (Get-Date) -lt $helperDeadline) {
+      Start-Sleep -Milliseconds 300
+      $helper.Refresh()
+    }
+    Start-Sleep -Seconds 1
     $info = Wait-ForMainWindow $ProcessId
     $handle = [IntPtr]$info.Handle
     [void][EowWin32]::ShowWindow($handle, 6)  # SW_MINIMIZE
@@ -264,14 +274,21 @@ switch ($Action) {
       Start-Sleep -Milliseconds 300
       $foreground = Get-ForegroundPid
     }
-    Emit @{ method = 'minimize'; foregroundAfter = $foreground; focusMoved = ($foreground -ne $ProcessId) }
+    Emit @{
+      method = 'minimize'
+      helperPid = $helper.Id
+      helperHasWindow = ($helper.MainWindowHandle -ne [IntPtr]::Zero)
+      foregroundAfter = $foreground
+      focusMoved = ($foreground -ne $ProcessId)
+    }
   }
 
   'focus-back' {
-    # Restores the game window and asks for activation, then verifies the foreground process.
+    # Restores the game window, closes the helper window, and verifies the foreground process.
     $info = Wait-ForMainWindow $ProcessId
     $handle = [IntPtr]$info.Handle
     [void][EowWin32]::ShowWindow($handle, 9)  # SW_RESTORE
+    if ($OtherPid -gt 0) { Stop-Process -Id $OtherPid -Force -ErrorAction SilentlyContinue }
     $shell = New-Object -ComObject WScript.Shell
     $deadline = (Get-Date).AddSeconds(8)
     $foreground = Get-ForegroundPid
