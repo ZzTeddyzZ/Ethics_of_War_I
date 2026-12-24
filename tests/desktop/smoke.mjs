@@ -379,14 +379,33 @@ async function main() {
   });
 
   await step('stale held key: OS auto-repeat after resume does not re-arm movement', async () => {
+    // Same sequence as tests/browser/run.mjs: W is held and moving, the game pauses with W still
+    // down, resume happens while W is still down, and a genuine auto-repeat keydown follows.
+    // Playwright sends that repeat as CDP autoRepeat: true, so event.repeat is true.
     await ensureRunning();
-    const start = await snapshot();
+    const startZ = (await snapshot()).playerPosition.z;
     await page.keyboard.down('KeyW');
-    await page.keyboard.down('KeyW'); // genuine auto-repeat (event.repeat === true)
-    await sleep(1200);
+    await page.waitForFunction((z) => window.__ETHICS_OF_WAR_INSPECT__.getSnapshot().playerPosition.z > z + 0.5, startZ, {
+      timeout: 15000,
+    });
+    assert.equal((await snapshot()).forwardHeld, true, 'W should drive movement before the pause');
+
+    await page.keyboard.press('Escape');
+    await waitState('paused');
+    const paused = await snapshot();
+    assert.equal(paused.forwardHeld, false, 'held forward key must be cleared when paused');
+
+    await page.getByRole('button', { name: 'Resume' }).click();
+    await waitState('running');
+    await page.keyboard.down('KeyW'); // still physically down: auto-repeat
+    await page.waitForFunction(() => {
+      const v = window.__ETHICS_OF_WAR_INSPECT__.getSnapshot().playerVelocity;
+      return Math.hypot(v.x, v.z) < 0.05;
+    }, null, { timeout: 15000 });
     const after = await snapshot();
     assert.equal(after.forwardHeld, false, 'stale W re-armed movement after resume');
-    assert.ok(after.playerPosition.z - start.playerPosition.z < 0.5, `player drifted ${after.playerPosition.z - start.playerPosition.z} m`);
+    assert.ok(after.playerPosition.z - paused.playerPosition.z < 1.0,
+      `stale held key drove the player ${after.playerPosition.z - paused.playerPosition.z} m after resume`);
     await page.keyboard.up('KeyW');
   });
 
