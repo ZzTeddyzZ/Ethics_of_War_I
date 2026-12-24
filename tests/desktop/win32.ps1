@@ -175,8 +175,7 @@ switch ($Action) {
     })
     $listeners = @(Get-NetTCPConnection -State Listen -LocalPort ([int]$DebugPort) -ErrorAction SilentlyContinue |
       ForEach-Object { [pscustomobject]@{ LocalAddress = $_.LocalAddress; OwningProcess = $_.OwningProcess } })
-    $envSet = [bool]$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
-    Emit @{ processes = $appProcs; listeners = $listeners; debugPortListening = ($listeners.Count -gt 0); parentEnvHasWebView2Args = $envSet }
+    Emit @{ processes = $appProcs; listeners = $listeners; debugPortListening = ($listeners.Count -gt 0) }
   }
 
   'processes' {
@@ -185,10 +184,8 @@ switch ($Action) {
 
   'launch' {
     if (-not (Test-Path $Path)) { throw "executable not found: $Path" }
-    # Test-only: exposes the WebView2 DevTools protocol so the smoke test can attach,
-    # and makes WebGL use SwiftShader on a GPU-less CI VM. Set in this process only;
-    # the shipped application does not read it.
-    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$DebugPort --remote-allow-origins=* --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist"
+    # The DevTools endpoint comes from the test-only build's window arguments
+    # (tests/desktop/make-test-config.mjs), not from the environment.
     $proc = Start-Process -FilePath $Path -PassThru
     Emit @{ pid = $proc.Id }
   }

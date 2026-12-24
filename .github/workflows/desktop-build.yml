@@ -131,7 +131,7 @@ jobs:
           set -euo pipefail
           echo "artifact_name=ethics-of-war-i-windows-x64-${{ steps.collect.outputs.version }}-${{ steps.collect.outputs.short_commit }}" >> "$GITHUB_OUTPUT"
 
-      - name: Build test-only upgrade installer (bumped version)
+      - name: Build test-only upgrade installer (bumped version, DevTools endpoint enabled)
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_smoke }}
         shell: bash
         env:
@@ -139,7 +139,10 @@ jobs:
           VERSION_NEW: ${{ steps.bump.outputs.version_new }}
         run: |
           set -euo pipefail
-          config="{\"version\": \"$VERSION_NEW\"}"
+          # Test-only configuration: bumped version and the WebView2 debugging arguments.
+          # This build is never published; the release installer above has no debugging port.
+          config="$RUNNER_TEMP/smoke-test-config.json"
+          node tests/desktop/make-test-config.mjs --out "$config" --version "$VERSION_NEW"
           if [ -n "$LOCKED" ]; then
             npx tauri build --bundles nsis --config "$config" -- "$LOCKED"
           else

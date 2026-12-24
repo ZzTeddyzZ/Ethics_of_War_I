@@ -2,17 +2,24 @@
  * Packaged-application smoke test for the Windows NSIS installer.
  *
  * Runs on a Windows machine (GitHub `windows-latest` in .github/workflows/desktop-build.yml).
- * It installs the real installer silently, launches the installed application, drives it
- * through the WebView2 DevTools protocol, exercises Win32 window lifecycle through
- * tests/desktop/win32.ps1, upgrades over the same identifier, and uninstalls.
+ * Sequence:
+ *   1. Fresh install of the release installer (no debugging port), registry and Start Menu checks,
+ *      a Start Menu launch with a window-title check and screenshot, then window close.
+ *   2. Upgrade over the same identifier to the TEST-ONLY build (bumped version, WebView2 DevTools
+ *      endpoint enabled by tests/desktop/make-test-config.mjs). Upgrade, not a reinstall.
+ *   3. In-app checks through the DevTools protocol, on that test build: rendering, WebGL 2,
+ *      Havok, input, pause, focus, resize, and clean close.
+ *   4. Start Menu launch of the upgraded build, then uninstall.
+ * The in-app checks therefore do not run on the shipped binary itself; they run on a build that
+ * differs only in its window's browser arguments.
  *
  * Required environment:
- *   DESKTOP_INSTALLER_OLD   path to the first installer
+ *   DESKTOP_INSTALLER_OLD   release installer (first install)
  *   EXPECT_VERSION_OLD      its version, e.g. 0.1.0
- *   EXPECT_COMMIT_SHORT     short commit the installer was built from (7 chars)
+ *   DESKTOP_INSTALLER_NEW   test-only upgrade installer (DevTools endpoint enabled)
+ *   EXPECT_VERSION_NEW      its version, e.g. 0.1.1
+ *   EXPECT_COMMIT_SHORT     short commit both installers were built from (7 chars)
  * Optional:
- *   DESKTOP_INSTALLER_NEW   a newer installer to upgrade to (same identifier)
- *   EXPECT_VERSION_NEW      its version
  *   SMOKE_OUT               output folder for the report and screenshots (default: desktop-smoke)
  *
  * Evidence categories are reported separately in desktop-smoke-report.json. This script
@@ -33,7 +40,7 @@ const env = process.env;
 /** GitHub workflow annotations: makes failures visible in the run summary and via the REST API. */
 const annotate = (level, title, message) =>
   console.log(`::${level} title=${title}::${String(message).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}`);
-const required = ['DESKTOP_INSTALLER_OLD', 'EXPECT_VERSION_OLD', 'EXPECT_COMMIT_SHORT'];
+const required = ['DESKTOP_INSTALLER_OLD', 'DESKTOP_INSTALLER_NEW', 'EXPECT_VERSION_OLD', 'EXPECT_VERSION_NEW', 'EXPECT_COMMIT_SHORT'];
 for (const name of required) {
   if (!env[name]) {
     annotate('error', 'Smoke test configuration', `Missing required environment variable ${name}.`);
@@ -214,8 +221,23 @@ async function main() {
     appPid = null;
   });
 
-  // ---------------------------------------------------------------- 3. In-app checks (WebView2 DevTools)
-  await step('installed executable launches with the test DevTools endpoint', () => {
+  // ---------------------------------------------------------------- 3. Upgrade over the same identifier
+  // The upgrade target is the test-only build with the DevTools endpoint, so the in-app checks
+  // below run on the build that was upgraded to.
+  await step('upgrade installer replaces the installed version in place', () => {
+    const result = ps('install', { Path: env.DESKTOP_INSTALLER_NEW });
+    assert.equal(result.exitCode, 0, `upgrade exit code ${result.exitCode}`);
+    const upgraded = singleEntry();
+    assert.equal(upgraded.DisplayVersion, env.EXPECT_VERSION_NEW, `expected ${env.EXPECT_VERSION_NEW}, found ${upgraded.DisplayVersion}`);
+    assert.equal(upgraded.installDir.toLowerCase(), installed.installDir.toLowerCase(), 'upgrade changed the install folder');
+    const { shortcuts } = ps('startmenu');
+    assert.equal(shortcuts.length, 1, `expected one Start Menu shortcut after upgrade, found ${shortcuts.length}`);
+    return { version: upgraded.DisplayVersion };
+  });
+
+
+  // ---------------------------------------------------------------- 4. In-app checks (WebView2 DevTools)
+  await step('the upgraded test build launches with its DevTools endpoint', () => {
     const result = ps('launch', { Path: installed.exe, DebugPort: DEBUG_PORT });
     appPid = result.pid;
     assert.ok(appPid > 0);
@@ -291,7 +313,7 @@ async function main() {
 
   await step('the menu shows the installed version and source commit', async () => {
     const build = await page.locator('.eow-status dd').nth(4).textContent();
-    assert.ok(build?.includes(`v${env.EXPECT_VERSION_OLD}`), `build row "${build}" lacks v${env.EXPECT_VERSION_OLD}`);
+    assert.ok(build?.includes(`v${env.EXPECT_VERSION_NEW}`), `build row "${build}" lacks v${env.EXPECT_VERSION_NEW}`);
     assert.ok(build?.includes(env.EXPECT_COMMIT_SHORT), `build row "${build}" lacks commit ${env.EXPECT_COMMIT_SHORT}`);
     return { build };
   });
@@ -457,19 +479,8 @@ async function main() {
     appPid = null;
   });
 
-  // ---------------------------------------------------------------- 4. Upgrade over the same identifier
+  // ---------------------------------------------------------------- 6. Upgraded build from the Start Menu
   if (env.DESKTOP_INSTALLER_NEW) {
-    await step('upgrade installer replaces the installed version in place', () => {
-      const result = ps('install', { Path: env.DESKTOP_INSTALLER_NEW });
-      assert.equal(result.exitCode, 0, `upgrade exit code ${result.exitCode}`);
-      const upgraded = singleEntry();
-      assert.equal(upgraded.DisplayVersion, env.EXPECT_VERSION_NEW, `expected ${env.EXPECT_VERSION_NEW}, found ${upgraded.DisplayVersion}`);
-      assert.equal(upgraded.installDir.toLowerCase(), installed.installDir.toLowerCase(), 'upgrade changed the install folder');
-      const { shortcuts } = ps('startmenu');
-      assert.equal(shortcuts.length, 1, `expected one Start Menu shortcut after upgrade, found ${shortcuts.length}`);
-      return { version: upgraded.DisplayVersion };
-    });
-
     await step('the upgraded application launches and renders the new version', async () => {
       const result = ps('launch-from-start-menu');
       appPid = result.pid;
@@ -484,7 +495,7 @@ async function main() {
     });
   }
 
-  // ---------------------------------------------------------------- 5. Uninstall
+  // ---------------------------------------------------------------- 7. Uninstall
   await step('uninstall removes the program, its folder, and its Start Menu shortcut', async () => {
     const result = ps('uninstall');
     assert.equal(result.exitCode, 0, `uninstaller exit code ${result.exitCode}`);

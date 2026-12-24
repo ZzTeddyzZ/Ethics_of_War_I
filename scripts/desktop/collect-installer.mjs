@@ -7,8 +7,8 @@
  *   node scripts/desktop/collect-installer.mjs --out <dir>
  *       Release-style artifact named with the application version and the short commit.
  *   node scripts/desktop/collect-installer.mjs --out <dir> --version <x.y.z> --upgrade-test
- *       Test-only installer built with a bumped version, used by the smoke test to
- *       check upgrades. It is never published as a release.
+ *       Test-only installer built with a bumped version and the smoke test's DevTools
+ *       endpoint, used to check upgrades and drive in-app checks. Never published as a release.
  *
  * Environment (GitHub Actions sets these; they are optional locally):
  *   SOURCE_SHA (PR head; falls back to GITHUB_SHA), GITHUB_REF, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_SERVER_URL,
@@ -70,7 +70,7 @@ const runUrl =
 const record = [
   'Ethics of War I: Windows installer build record',
   '',
-  `Application version : ${version}${upgradeTest ? '  (TEST-ONLY upgrade build, not a release)' : ''}`,
+  `Application version : ${version}${upgradeTest ? '  (TEST-ONLY build: bumped version, WebView2 DevTools endpoint enabled for the smoke test; not a release)' : ''}`,
   `Bundle identifier   : ${identifier}`,
   `Source commit       : ${sourceCommit}`,
   `Git ref             : ${process.env.GITHUB_REF ?? 'local'}`,
