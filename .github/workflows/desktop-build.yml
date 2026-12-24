@@ -9,6 +9,7 @@ name: Desktop build (Windows)
 # synthetic merge commit, so use the PR head instead.
 env:
   SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+  ETHICS_OF_WAR_BUILD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
 
 on:
   pull_request:
@@ -137,6 +138,8 @@ jobs:
         env:
           LOCKED: ${{ steps.lock.outputs.locked }}
           VERSION_NEW: ${{ steps.bump.outputs.version_new }}
+          # The frontend bundle is built by beforeBuildCommand; it must show the test version too.
+          ETHICS_OF_WAR_APP_VERSION: ${{ steps.bump.outputs.version_new }}
         run: |
           set -euo pipefail
           # Test-only configuration: bumped version and the WebView2 debugging arguments.

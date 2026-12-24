@@ -33,9 +33,13 @@ for (const host of allowedHosts) {
   }
 }
 
-/** Commit identifier shown in the menu so testers can match an installer to source. */
+/**
+ * Commit identifier shown in the menu so testers can match an installer to source.
+ * CI sets ETHICS_OF_WAR_BUILD_COMMIT to the commit under test. GITHUB_SHA is not used:
+ * on pull_request events it names the synthetic merge commit, not the PR head.
+ */
 function resolveBuildCommit(): string {
-  const fromEnv = process.env.ETHICS_OF_WAR_BUILD_COMMIT?.trim() || process.env.GITHUB_SHA?.trim();
+  const fromEnv = process.env.ETHICS_OF_WAR_BUILD_COMMIT?.trim();
   if (fromEnv) return fromEnv;
   try {
     return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -46,7 +50,9 @@ function resolveBuildCommit(): string {
 
 export default defineConfig({
   define: {
-    __APP_VERSION__: JSON.stringify(packageJson.version),
+    // ETHICS_OF_WAR_APP_VERSION is set only by the smoke-test build, so the menu shows the
+    // version of the test installer it is packaged in. Release builds use package.json.
+    __APP_VERSION__: JSON.stringify(process.env.ETHICS_OF_WAR_APP_VERSION?.trim() || packageJson.version),
     __BUILD_COMMIT__: JSON.stringify(resolveBuildCommit()),
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
   },
