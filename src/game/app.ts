@@ -12,6 +12,7 @@ import {
   type MovementConfig,
   type RuntimeState,
 } from '../../vendor/ethics-i-engine/engine/index.ts';
+import { pauseForWindowBlur } from './focusPolicy';
 import { M0_SESSION_LEVEL } from './sessionLevel.ts';
 import {
   installRepeatKeyGuard,
@@ -234,9 +235,8 @@ export async function createGameApp(options: GameAppOptions): Promise<GameApp> {
     window.addEventListener(
       'blur',
       () => {
-        if (activeEngine.runtime.state === 'running') {
-          activeEngine.input.setEnabled(false);
-        }
+        // Pause, not just disable input: the pause menu then shows and the simulation stops.
+        pauseForWindowBlur(activeEngine);
       },
       { signal: windowController.signal },
     );

@@ -440,8 +440,10 @@ async function main() {
     await sleep(1500);
     const away = await snapshot();
     const pageHasFocus = await page.evaluate(() => document.hasFocus()).catch(() => 'unavailable');
-    assert.ok(away.runtimeState === 'paused' || away.inputEnabled === false,
-      `input stayed live while another window was focused (document.hasFocus() = ${pageHasFocus}, runtime ${away.runtimeState}, input ${away.inputEnabled})`);
+    // Both are required. A pause alone can come from pointer-capture loss, which says nothing about
+    // window blur; input must also be disabled so no held key carries into the unfocused window.
+    assert.ok(away.runtimeState === 'paused' && away.inputEnabled === false,
+      `game did not pause and disable input on window blur (document.hasFocus() = ${pageHasFocus}, runtime ${away.runtimeState}, input ${away.inputEnabled})`);
     const back = ps('focus-back', { ProcessId: appPid, OtherPid: otherPid });
     otherPid = null;
     assert.equal(back.focusReturned, true, `focus did not return to the game (foreground pid ${back.foregroundAfter})`);
