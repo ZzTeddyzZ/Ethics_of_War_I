@@ -449,28 +449,36 @@ async function main() {
   });
 
   await step('maximize and restore resize the rendered canvas', async () => {
-    // Compare directions, not fixed sizes: on a runner whose screen is narrower than the 1280 px
-    // default window, maximising can shrink the window. The page must follow the window's change
-    // either way, and return to its original size on restore.
+    // The window's outer size changes with maximise, but the page's client size changes by less
+    // than the invisible frame, and on a runner whose screen is close to the 1280 px default
+    // window the change can be small. So compare what changed, in the same direction, against the
+    // window, and report every measurement. Thresholds are small on purpose.
+    const measure = () => page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
     const before = ps('window', { ProcessId: appPid, Op: 'state' });
-    const beforeWidth = await page.evaluate(() => window.innerWidth);
+    const pageBefore = await measure();
     const max = ps('window', { ProcessId: appPid, Op: 'maximize' });
-    const windowDelta = max.Width - before.Width;
-    assert.notEqual(windowDelta, 0, `maximize did not change the window width (${before.Width} px)`);
-    await waitFor('the page to follow the maximized window', async () =>
-      Math.abs((await page.evaluate(() => window.innerWidth)) - beforeWidth) > 40, 20000);
-    const maxWidth = await page.evaluate(() => window.innerWidth);
-    assert.equal(Math.sign(maxWidth - beforeWidth), Math.sign(windowDelta),
-      `page width ${beforeWidth} -> ${maxWidth} does not follow the window change ${windowDelta} px`);
+    const windowDeltaW = max.Width - before.Width;
+    const windowDeltaH = max.Height - before.Height;
+    assert.ok(windowDeltaW !== 0 || windowDeltaH !== 0, `maximize did not change the window (${before.Width}x${before.Height})`);
+    await waitFor('the page to change size after maximize', async () => {
+      const now = await measure();
+      return Math.abs(now.w - pageBefore.w) >= 4 || Math.abs(now.h - pageBefore.h) >= 4;
+    }, 20000);
+    const pageMax = await measure();
+    const sameDirection = (pageDelta, windowDelta) => pageDelta === 0 || windowDelta === 0 || Math.sign(pageDelta) === Math.sign(windowDelta);
+    assert.ok(sameDirection(pageMax.w - pageBefore.w, windowDeltaW) && sameDirection(pageMax.h - pageBefore.h, windowDeltaH),
+      `page ${pageBefore.w}x${pageBefore.h} -> ${pageMax.w}x${pageMax.h} does not follow the window ${before.Width}x${before.Height} -> ${max.Width}x${max.Height}`);
     await page.screenshot({ path: path.join(outDir, 'page-02-maximized.png') });
     ps('screenshot', { ProcessId: appPid, OutFile: path.join(outDir, 'desktop-03-maximized.png') });
-    ps('window', { ProcessId: appPid, Op: 'restore' });
-    await waitFor('the page to return to its original width', async () =>
-      Math.abs((await page.evaluate(() => window.innerWidth)) - beforeWidth) < 40, 20000);
-    const restored = await page.evaluate(() => window.innerWidth);
+    const restoredWindow = ps('window', { ProcessId: appPid, Op: 'restore' });
+    await waitFor('the page to return to its original size', async () => {
+      const now = await measure();
+      return Math.abs(now.w - pageBefore.w) < 4 && Math.abs(now.h - pageBefore.h) < 4;
+    }, 20000);
+    const pageRestored = await measure();
     return {
-      pageWidth: { before: beforeWidth, maximized: maxWidth, restored },
-      windowWidth: { before: before.Width, maximized: max.Width },
+      page: { before: pageBefore, maximized: pageMax, restored: pageRestored },
+      window: { before: [before.Width, before.Height], maximized: [max.Width, max.Height], restored: [restoredWindow.Width, restoredWindow.Height] },
       screen: `${max.ScreenWidth}x${max.ScreenHeight}`,
       wasMaximized: before.Maximized,
     };
