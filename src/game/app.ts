@@ -1,11 +1,15 @@
 import {
+  DEFAULT_FIRST_PERSON_BINDINGS,
+  DEFAULT_WEAPON_BINDINGS,
   ENGINE_API_VERSION,
   ENGINE_NAME,
   ENGINE_VERSION,
   PlayerAction,
+  createCombatFramework,
   createFirstPersonEngine,
   type BindingMap,
   type CaptureMode,
+  type CombatFramework,
   type DeveloperOptions,
   type FirstPersonEngine,
   type LevelDefinition,
@@ -14,6 +18,9 @@ import {
 } from '../../vendor/ethics-i-engine/engine/index.ts';
 import { pauseForWindowBlur } from './focusPolicy';
 import { M0_SESSION_LEVEL } from './sessionLevel.ts';
+import { FIRST_CONTACT_LOADOUT, HUERFANO_45 } from './weapons/huerfano45.ts';
+import { Huerfano45Viewmodel } from './viewmodel/Huerfano45Viewmodel.ts';
+import { FirstContactEncounter, type EncounterInfo } from './encounter/firstContact.ts';
 import {
   installRepeatKeyGuard,
   resolveGuardedKeyboardCodes,
@@ -41,6 +48,10 @@ export interface GameAppSnapshot {
   readonly playerAngles: { readonly yaw: number; readonly pitch: number } | null;
   readonly playerVelocity: { readonly x: number; readonly y: number; readonly z: number } | null;
   readonly forwardHeld: boolean;
+  /** First Contact facts, or null before the engine exists. */
+  readonly encounter: EncounterInfo | null;
+  /** Whether the held sidearm model has been built for this engine. */
+  readonly viewmodelBuilt: boolean;
   readonly engineVersion: string;
   readonly engineApiVersion: number;
 }
@@ -83,6 +94,10 @@ export async function createGameApp(options: GameAppOptions): Promise<GameApp> {
   let lastCaptureMode: CaptureMode = 'none';
   let errorMessage: string | undefined;
   let cleanups: (() => void)[] = [];
+  let encounter: FirstContactEncounter | null = null;
+  let viewmodel: Huerfano45Viewmodel | null = null;
+  // Weapon bindings are merged in: the engine's first-person defaults do not include them.
+  const effectiveBindings: BindingMap = { ...DEFAULT_FIRST_PERSON_BINDINGS, ...DEFAULT_WEAPON_BINDINGS, ...bindings };
 
   const currentMode = (): OverlayMode => {
     if (errorMessage) return 'error';
@@ -153,6 +168,7 @@ export async function createGameApp(options: GameAppOptions): Promise<GameApp> {
       if (mode !== 'none') {
         hasEnteredPlay = true;
         lastCaptureMode = mode;
+        encounter?.start();
       }
       return mode;
     } catch (cause) {
@@ -194,7 +210,7 @@ export async function createGameApp(options: GameAppOptions): Promise<GameApp> {
     // BrowserInputSource's window listeners so it intercepts repeated keydowns first.
     const removeRepeatGuard = installRepeatKeyGuard(window as unknown as RepeatKeyTarget, {
       isActive: () => !disposed && engine !== null && engine.runtime.state === 'running' && engine.input.enabled,
-      guardedCodes: resolveGuardedKeyboardCodes(bindings),
+      guardedCodes: resolveGuardedKeyboardCodes(effectiveBindings),
     });
     cleanups.push(removeRepeatGuard);
 
@@ -202,8 +218,33 @@ export async function createGameApp(options: GameAppOptions): Promise<GameApp> {
       container,
       level,
       movement,
-      bindings,
+      bindings: effectiveBindings,
       developer,
+      // Combat, the held sidearm, and the First Contact encounter are game-owned and built on the
+      // engine's public framework. Their listeners are released by `cleanups` before the engine is disposed.
+      systems: (parts) => {
+        const combat: CombatFramework = createCombatFramework(parts, { loadout: FIRST_CONTACT_LOADOUT });
+        viewmodel = new Huerfano45Viewmodel({
+          getScene: () => parts.renderer.scene,
+          collision: parts.collision,
+          player: parts.player,
+          weapon: combat.weapons.controller,
+          drawSeconds: HUERFANO_45.drawSeconds ?? 0,
+        });
+        encounter = new FirstContactEncounter({
+          parts,
+          combat,
+          container,
+          onRetry: handleRestart,
+        });
+        cleanups.push(() => {
+          encounter?.dispose();
+          encounter = null;
+          viewmodel?.dispose();
+          viewmodel = null;
+        });
+        return [...combat.systems, viewmodel];
+      },
     });
 
     const activeEngine = engine;
@@ -284,6 +325,8 @@ export async function createGameApp(options: GameAppOptions): Promise<GameApp> {
         playerAngles: null,
         playerVelocity: null,
         forwardHeld: false,
+        encounter: null,
+        viewmodelBuilt: false,
         engineVersion: ENGINE_VERSION,
         engineApiVersion: ENGINE_API_VERSION,
       };
@@ -303,6 +346,8 @@ export async function createGameApp(options: GameAppOptions): Promise<GameApp> {
       playerAngles: { yaw, pitch },
       playerVelocity: { x: vel.x, y: vel.y, z: vel.z },
       forwardHeld: engine.input.isDown(PlayerAction.Forward),
+      encounter: encounter?.info() ?? null,
+      viewmodelBuilt: viewmodel?.built ?? false,
       engineVersion: ENGINE_VERSION,
       engineApiVersion: ENGINE_API_VERSION,
     };

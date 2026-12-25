@@ -26,6 +26,17 @@ export const M0_SESSION_LEVEL: LevelDefinition = {
     },
   },
   materials: {
+    // First Contact hostile (see src/game/encounter/firstContact.ts). Gunmetal body, gold visor used as an accent,
+    // and a danger-red dissolve edge, all from the project palette.
+    enemyBody: { color: '#3a424c', accent: '#2a3138', pattern: 'plain' },
+    enemyVisor: {
+      color: '#e6b949',
+      shader: { id: 'pulse', parameters: { baseColor: '#4a3d18', glowColor: '#e6b949', intensity: 1.6, bands: 0, pulse: 0.3 } },
+    },
+    enemyDissolve: {
+      color: '#3a424c',
+      shader: { id: 'dissolve', parameters: { tint: '#3a424c', edgeColor: '#e06c58', noiseScale: 7 } },
+    },
     floor: {
       color: '#5a636e',
       accent: '#2a3138',

@@ -318,6 +318,113 @@ await check('disposes the engine cleanly on shutdown and re-initializes without 
   assert.equal((await snapshot(page)).physicsReady, true);
 });
 
+const lookBy = (page, movementX, movementY) =>
+  page.evaluate(([x, y]) => {
+    document.querySelector('#game-viewport canvas').dispatchEvent(new MouseEvent('mousemove', { movementX: x, movementY: y, bubbles: true }));
+  }, [movementX, movementY]);
+const anglesOf = async (page) => (await snapshot(page)).playerAngles;
+/**
+ * Re-centres the view on yaw 0 / pitch 0. Synthetic mouse input (including the Start click) can turn the view
+ * under pointer lock, so measure the look gain with a probe and then correct it. Keeps hits deterministic.
+ */
+const aimStraight = async (page) => {
+  await page.waitForTimeout(300);
+  const start = await anglesOf(page);
+  await lookBy(page, 60, 40);
+  await page.waitForTimeout(250);
+  const probed = await anglesOf(page);
+  const gainYaw = Math.abs(probed.yaw - start.yaw) > 1e-4 ? (probed.yaw - start.yaw) / 60 : -0.002;
+  const gainPitch = Math.abs(probed.pitch - start.pitch) > 1e-4 ? (probed.pitch - start.pitch) / 40 : 0.002;
+  for (let i = 0; i < 6; i++) {
+    const { yaw, pitch } = await anglesOf(page);
+    if (Math.abs(yaw) < 0.003 && Math.abs(pitch) < 0.003) return;
+    await lookBy(page, -yaw / gainYaw, -pitch / gainPitch);
+    await page.waitForTimeout(250);
+  }
+};
+const fireAt = async (page, shots) => {
+  // Aim is straight ahead at the hostile sentry. Fire with the keyboard binding (Enter), not synthetic mouse
+  // clicks: Playwright's mouse events register as look input under pointer lock, which turns the view away.
+  await aimStraight(page);
+  // Enter also activates a focused button, so drop focus from the overlay's Start button first.
+  await page.evaluate(() => document.activeElement?.blur());
+  for (let i = 0; i < shots; i++) {
+    // Hold the key for a few frames: the engine samples input once per frame, and this page renders slowly.
+    await page.keyboard.down('Enter');
+    await page.waitForTimeout(80);
+    await page.keyboard.up('Enter');
+    await page.waitForTimeout(320);
+  }
+};
+const waitForSuccess = async (page) => {
+  try {
+    await page.waitForFunction(() => window.__ETHICS_OF_WAR_INSPECT__?.getSnapshot().encounter?.status === 'success', null, { timeout: 30000, polling: 100 });
+  } catch (error) {
+    const info = (await snapshot(page)).encounter;
+    throw new Error(`encounter did not succeed; state ${JSON.stringify(info)}`);
+  }
+};
+
+await check('First Contact: the sidearm and hostile are present when play starts', async (page) => {
+  await page.getByRole('button', { name: 'Start' }).waitFor({ timeout: 30000 });
+  await enterPlay(page);
+  const info = (await snapshot(page)).encounter;
+  assert.equal(info.status, 'active');
+  assert.equal(info.hostileAlive, true);
+  // The sentry opens fire as soon as play starts, so health may already be below full; it must not be.
+  assert.ok(info.playerHealth > 0 && info.playerHealth <= 100, `player health ${info.playerHealth}`);
+  assert.deepEqual(info.weapon, { name: 'Huerfano .45', magazine: 7, reserve: 49 });
+  assert.equal((await snapshot(page)).viewmodelBuilt, true);
+  await page.getByText('Eliminate the hostile sentry.').waitFor();
+  await shot(page, 'first-contact-start');
+});
+
+await check('First Contact: held sidearm fires through the engine, hits the sentry, and completes the objective', async (page) => {
+  await page.getByRole('button', { name: 'Start' }).waitFor({ timeout: 30000 });
+  await enterPlay(page);
+  await page.waitForTimeout(600);
+  await fireAt(page, 3);
+  await waitForSuccess(page);
+  const info = (await snapshot(page)).encounter;
+  assert.equal(info.hostileAlive, false, 'three hits should defeat the sentry');
+  assert.equal(info.weapon.magazine, 4, 'each click should spend exactly one round');
+  await page.getByText('Objective complete').waitFor();
+  await page.getByRole('button', { name: 'Retry encounter' }).waitFor();
+  await shot(page, 'first-contact-success');
+});
+
+await check('First Contact: retry rebuilds the encounter without duplicate models, HUD, or listeners', async (page) => {
+  await page.getByRole('button', { name: 'Start' }).waitFor({ timeout: 30000 });
+  await enterPlay(page);
+  await page.waitForTimeout(600);
+  // Keep firing until the sentry falls. Individual shots can miss at this range, so allow up to eight presses.
+  for (let attempt = 0; attempt < 8; attempt++) {
+    await fireAt(page, 1);
+    const status = (await snapshot(page)).encounter.status;
+    if (status !== 'active') break;
+  }
+  await waitForSuccess(page);
+
+  // Pointer lock is still held after the outcome, so retry with the key the panel shows (R).
+  await page.getByText('Press R to retry.').first().waitFor();
+  await page.keyboard.press('KeyR');
+  await waitForState(page, 'paused');
+  await page.getByRole('button', { name: 'Start' }).waitFor({ timeout: 30000 });
+  assert.equal(await page.locator('#game-viewport .ethics-canvas').count(), 1, 'one canvas after retry');
+  assert.equal(await page.locator('#game-viewport .ethics-hud').count(), 1, 'one engine HUD after retry');
+  assert.equal(await page.locator('#game-viewport .fc-hud').count(), 1, 'one objective HUD after retry');
+  assert.equal(await page.locator('#game-viewport .fc-result').count(), 1, 'one result panel after retry');
+
+  await enterPlay(page);
+  const info = (await snapshot(page)).encounter;
+  assert.equal(info.status, 'active');
+  assert.equal(info.hostileAlive, true, 'a fresh sentry after retry');
+  assert.deepEqual(info.weapon, { name: 'Huerfano .45', magazine: 7, reserve: 49 });
+  await page.waitForTimeout(600);
+  await fireAt(page, 1);
+  assert.equal((await snapshot(page)).encounter.weapon.magazine, 6, 'one shot after retry spends one round, so no duplicate fire listener');
+});
+
 const noGpu = await chromium.launch({
   executablePath,
   args: ['--disable-gpu', '--disable-software-rasterizer', '--disable-3d-apis'],

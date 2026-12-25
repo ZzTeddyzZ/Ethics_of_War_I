@@ -179,3 +179,68 @@ body {
 .eow-button-secondary:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.12);
 }
+
+/* First Contact: objective readout and result panel (src/game/encounter/firstContact.ts). */
+#game-viewport .fc-hud {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  max-width: 320px;
+  padding: 10px 12px;
+  border-left: 2px solid var(--accent);
+  background: rgba(14, 20, 28, 0.72);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+#game-viewport .fc-hud p {
+  margin: 2px 0;
+}
+
+#game-viewport .fc-objective {
+  font-weight: 600;
+}
+
+#game-viewport .fc-detail,
+#game-viewport .fc-vitals {
+  color: var(--muted);
+}
+
+#game-viewport .fc-hud[data-status='failure'] .fc-detail {
+  color: var(--danger);
+}
+
+#game-viewport .fc-result {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 20;
+  min-width: 300px;
+  padding: 22px 26px;
+  border-top: 2px solid var(--accent);
+  background: rgba(14, 20, 28, 0.94);
+  color: var(--text);
+  text-align: center;
+}
+
+#game-viewport .fc-result-failure {
+  border-top-color: var(--danger);
+}
+
+#game-viewport .fc-result[hidden] {
+  display: none;
+}
+
+#game-viewport .fc-result-title {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+#game-viewport .fc-result-body {
+  margin: 0 0 16px;
+  color: var(--muted);
+}
