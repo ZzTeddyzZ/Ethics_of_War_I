@@ -242,7 +242,12 @@ switch ($Action) {
       }
       default { throw "unknown window op: $Op" }
     }
-    if ($Op -ne 'close') { $info = Get-WindowInfo $ProcessId }
+    if ($Op -ne 'close') {
+      $info = Get-WindowInfo $ProcessId
+      $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+      $info | Add-Member -NotePropertyName ScreenWidth -NotePropertyValue $screen.Width -Force
+      $info | Add-Member -NotePropertyName ScreenHeight -NotePropertyValue $screen.Height -Force
+    }
     Emit $info
   }
 

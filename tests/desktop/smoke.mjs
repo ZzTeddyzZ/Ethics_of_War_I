@@ -449,18 +449,31 @@ async function main() {
   });
 
   await step('maximize and restore resize the rendered canvas', async () => {
+    // Compare directions, not fixed sizes: on a runner whose screen is narrower than the 1280 px
+    // default window, maximising can shrink the window. The page must follow the window's change
+    // either way, and return to its original size on restore.
     const before = ps('window', { ProcessId: appPid, Op: 'state' });
     const beforeWidth = await page.evaluate(() => window.innerWidth);
-    ps('window', { ProcessId: appPid, Op: 'maximize' });
-    await waitFor('the page to grow when maximized', async () => (await page.evaluate(() => window.innerWidth)) > beforeWidth + 200, 20000);
+    const max = ps('window', { ProcessId: appPid, Op: 'maximize' });
+    const windowDelta = max.Width - before.Width;
+    assert.notEqual(windowDelta, 0, `maximize did not change the window width (${before.Width} px)`);
+    await waitFor('the page to follow the maximized window', async () =>
+      Math.abs((await page.evaluate(() => window.innerWidth)) - beforeWidth) > 40, 20000);
     const maxWidth = await page.evaluate(() => window.innerWidth);
+    assert.equal(Math.sign(maxWidth - beforeWidth), Math.sign(windowDelta),
+      `page width ${beforeWidth} -> ${maxWidth} does not follow the window change ${windowDelta} px`);
     await page.screenshot({ path: path.join(outDir, 'page-02-maximized.png') });
     ps('screenshot', { ProcessId: appPid, OutFile: path.join(outDir, 'desktop-03-maximized.png') });
     ps('window', { ProcessId: appPid, Op: 'restore' });
-    await waitFor('the page to shrink when restored', async () => (await page.evaluate(() => window.innerWidth)) < maxWidth - 200, 20000);
+    await waitFor('the page to return to its original width', async () =>
+      Math.abs((await page.evaluate(() => window.innerWidth)) - beforeWidth) < 40, 20000);
     const restored = await page.evaluate(() => window.innerWidth);
-    assert.ok(Math.abs(restored - beforeWidth) < 40, `restored width ${restored} differs from ${beforeWidth}`);
-    return { beforeWidth, maxWidth, restored, wasMaximized: before.Maximized };
+    return {
+      pageWidth: { before: beforeWidth, maximized: maxWidth, restored },
+      windowWidth: { before: before.Width, maximized: max.Width },
+      screen: `${max.ScreenWidth}x${max.ScreenHeight}`,
+      wasMaximized: before.Maximized,
+    };
   });
 
   await step('resizing the window to 1100x640 resizes the canvas and stays usable', async () => {
