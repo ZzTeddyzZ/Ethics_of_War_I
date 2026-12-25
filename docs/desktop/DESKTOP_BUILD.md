@@ -99,20 +99,57 @@ Focus loss is produced by **minimising the game window** and restoring it, not b
 
 ## Verification record
 
-Fill in from CI runs. Each line states what was observed, not what was intended.
+Each line states what was observed. Evidence is grouped by category, and each category is verified only as far as its line says.
 
 | Evidence category | Result | Source |
 | --- | --- | --- |
-| Source inspected (Tauri config, capabilities, CSP, Cargo pins) | Done | This branch |
-| `tauri.conf.json` parsed by the pinned CLI | Done (`tauri info` loads the config; CSP and bundle settings reported) | Local, Linux, no Rust |
-| Typecheck, unit tests (18), browser bundle | Passed locally after the M0 and M0.5 changes | Local, Linux |
-| Browser acceptance (7 checks) | Passed locally after the M0 changes | Local, Linux, SwiftShader |
-| Rust compile of the shell and `cargo` lockfile | **Pending CI** | Windows runner |
-| NSIS installer build | **Pending CI** | Windows runner |
-| Packaged-app smoke test (install, launch, input, lifecycle, upgrade, uninstall) | **Pending CI** | Windows runner (virtual machine, software WebGL) |
+| Source inspected (Tauri config, capabilities, CSP, Cargo pins, Vite allowlist) | Done | This branch |
+| `tauri.conf.json` loads in the pinned CLI (2.13.1) | Done | Local, Linux, no Rust |
+| Vite dev server host policy | Done: default accepts `localhost` and rejects a foreign host. With `ETHICS_OF_WAR_DEV_HOST=0.0.0.0` and `ETHICS_OF_WAR_ALLOWED_HOSTS=<preview host>`, the preview host returns 200, another `*.e2b.app` host returns 403, and the server listens on `0.0.0.0`. | Local, Linux |
+| Typecheck, unit tests (18), production build, browser acceptance (7) | Passed on the final tree (`npm run verify`) | Local, Linux, headless Chromium with SwiftShader |
+| Verify workflow | Passed on the PR head (`2fd6975`), run [51696028358](https://github.com/ZzTeddyzZ/Ethics_of_War_I/actions/runs/51696028358) | GitHub, Ubuntu |
+| Rust shell compile, Cargo.lock committed, `--locked` build | Passed: the build used the committed lockfile, and the bootstrap step was skipped | Windows runner, same run |
+| NSIS installer build and recording (SHA-256, BUILD-INFO) | Passed. Artifact `ethics-of-war-i-windows-x64-0.1.0-2fd6975`, named with the PR head commit | Windows runner, same run |
+| Packaged-app smoke test on the test-only build | **33 of 33 steps passed** on `windows-latest` (software WebGL, 1024×768 display). Coverage listed below. | Windows runner, same run (`desktop-smoke-report-0.1.0-2fd6975` artifact) |
+| Packaged-app smoke test on the **shipped** release binary | Install, registry, Start Menu shortcut, Start Menu launch, window title, screenshot, close, and no lingering processes passed. The in-app checks ran on the test-only build (see below). | Same run |
 | Human testing on a real Windows PC with a GPU | **Not done** | Owner or testers |
 
-Local sandbox limits: the development sandbox cannot reach crates.io, the Rust toolchain host, or the NSIS download host, and it has no Windows. Rust compilation, installer generation, and the Windows runtime tests therefore run only on GitHub's Windows runners.
+### What the 33 smoke steps covered
+
+1. **Release installer (shipped binary):** clean machine state; silent install exits 0; one registry entry with the expected version and install folder; Start Menu shortcut targets the executable; Start Menu launch shows a window titled `ETHICS OF WAR I`; screenshot; closing exits with no processes left.
+2. **Upgrade over the same identifier:** silent upgrade from the release version to the test-only build (bumped patch version) in the same folder, with one Start Menu shortcut.
+3. **In-app checks on the test-only build:** the page attaches over DevTools; the first render is captured; the packaged bundle in inspection mode starts the engine; WebGL 2 is available; Havok initialises; the rendered frame has more than 50 distinct sampled colours; the menu shows the upgraded version and the PR head commit; Start enters play; WASD moves the player; mouse aim changes yaw and pitch; Space jumps and lands; Escape pauses and clears held input; a key held across pause and resume, followed by an auto-repeat, does not re-arm movement; a fresh press moves again; window deactivation (minimise) pauses or disables input, and restoring the window returns focus; maximise and restore resize the page in the same direction as the window; resizing to 1100×640 resizes the page; the game stays responsive; no page or console errors; closing shuts the application down with no processes left.
+4. **Start Menu launch of the upgraded build**, screenshot, close.
+5. **Uninstall:** exit 0; registry entry, install folder, Start Menu shortcut, and processes are gone.
+
+### Problems found by CI and fixed on this branch
+
+Each item below was found by a CI run, not by reasoning alone:
+
+- Installer lookup missed the nested artifact folder (run `51672360576`).
+- Registry paths carried quotes and stray separators (run `51674066827`).
+- `GITHUB_SHA` on pull requests is the merge commit, so the artifact name, the menu, and the Cargo.lock bootstrap named the wrong commit (run `51675203658`). The PR head is now used throughout.
+- `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` does not reach WebView2 in this app, because wry supplies its own arguments (run `51676941230`). The debugging port is now set only on the test-only build.
+- The colour check's `fetch(data:)` is correctly blocked by the application's CSP. The helper now decodes without `fetch`.
+- The menu showed `v0.1.0` in the upgraded test build, and the merge commit. Fixed in `vite.config.ts` and the workflow.
+- The stale-key check pressed W for the first time after resume, so it tested the wrong thing. It now follows the browser suite.
+- Focus loss: `AppActivate` cannot move focus from a non-interactive session (foreground lock). Focus loss is now produced by minimising the game window, with a helper window present, and focus is regained with thread attachment or a title-bar click. Each step checks the foreground window.
+- `Process.MainWindowHandle` returned a 16×16 window of the game after the focus steps. The game's main window is now found by enumeration.
+- The maximise check assumed a 200 px change. The check now compares direction in both dimensions against the window.
+
+## Known limitations
+
+- **The in-app checks ran on a test-only build, not the shipped binary.** The shipped release installer passed the install, Start Menu, close, and upgrade-source checks. The test-only build differs only in its window's browser arguments (DevTools port and software GL) and its version string.
+- **Software WebGL.** The runner has no GPU. Rendering checks prove the packaged app draws non-blank frames with WebGL 2 and Havok, not real-GPU performance or visual quality.
+- **Focus loss is by minimise and restore.** Switching to a separate application (Alt-Tab), real focus stealing, and multi-monitor behaviour are not covered by CI. They remain human checks.
+- **Display.** The runner's display is 1024×768, and the default window is 1280×720. The maximise check accounts for this, but it is still a single display configuration.
+- **Not yet verified in the packaged WebView2:** which of the bundled assets it requests. See the bundle-size section.
+- **Unsigned.** Windows SmartScreen will warn. Testers must choose "More info" then "Run anyway".
+- **WebView2 bootstrapper** needs internet access on machines without WebView2.
+- **Single window, no update channel.** There is no auto-update. Testers reinstall manually.
+- **Temporary icon and provisional identifier and publisher** (see Decisions).
+- **Artifacts are not downloadable from the development sandbox** (its Azure download path fails), so the installer and report were checked through the run's jobs, annotations, and artifact list, not by opening the files.
+- **Human-only checks remain.** Visual quality, real GPU performance, feel of input, and behaviour with real focus stealing and multiple monitors are not covered by automation.
 
 ## Bundle-size observation (not optimised in M0.5)
 
@@ -125,11 +162,3 @@ Measured on the browser build in the development sandbox (`dist/`, Vite 7.3.8, B
 - The other 142 chunks are lazily imported Babylon.js modules (shaders and materials) that this scene did not need. Some may be needed by other features, so they are not removed.
 
 Decision for M0.5: keep everything the build emits. Removing the `.wasm` or the chunks means changing how Vite treats Babylon and Havok, which is a risky bundling change outside this milestone. The installer size is recorded in each run's BUILD-INFO. Revisit before M1 closes, with a measured list of which emitted files each feature needs.
-
-## Known limitations
-
-- **Unsigned.** Windows SmartScreen will warn. Testers must choose "More info" then "Run anyway".
-- **WebView2 bootstrapper** needs internet access on machines without WebView2.
-- **Single window, no update channel.** There is no auto-update. Testers reinstall manually.
-- **Temporary icon and provisional identifier and publisher** (see Decisions).
-- **Human-only checks remain.** Visual quality, real GPU performance, feel of input, and behaviour with real focus stealing and multiple monitors are not covered by automation.
