@@ -1,42 +1,31 @@
-id,group,kind,x,y,z,size_x,size_y,size_z,yaw_deg,cover_height_m,notes
-G00,ground,box,0.00,-1.00,0.00,100.00,1.00,70.00,0,,"Ground slab, top at y=0 (carriageway level)"
-B-W,boundary,box,-50.25,0.00,0.00,0.50,3.00,70.00,0,,West boundary (rail embankment stand-in). Invisible-wall or placeholder
-B-E,boundary,box,50.25,0.00,0.00,0.50,3.00,70.00,0,,East boundary (I-25 side stand-in)
-B-N,boundary,box,0.00,0.00,35.25,101.00,3.00,0.50,0,,North boundary (hogback stand-in)
-B-S,boundary,box,0.00,0.00,-35.25,101.00,3.00,0.50,0,,South boundary (Cucharas bottomland stand-in)
-SW-N-W,sidewalk,box,-20.50,0.00,9.50,59.00,0.15,3.00,0,,"Main St sidewalk, west of cross street"
-SW-S-W,sidewalk,box,-20.50,0.00,-9.50,59.00,0.15,3.00,0,,"Main St sidewalk, west of cross street"
-SW-N-E,sidewalk,box,38.50,0.00,9.50,23.00,0.15,3.00,0,,"Main St sidewalk, east of cross street"
-SW-S-E,sidewalk,box,38.50,0.00,-9.50,23.00,0.15,3.00,0,,"Main St sidewalk, east of cross street"
-SW-X-NW,sidewalk,box,10.50,0.00,23.00,3.00,0.15,24.00,0,,"Cross street sidewalk, west side"
-SW-X-SW,sidewalk,box,10.50,0.00,-23.00,3.00,0.15,24.00,0,,"Cross street sidewalk, west side"
-SW-X-NE,sidewalk,box,25.50,0.00,23.00,3.00,0.15,24.00,0,,"Cross street sidewalk, east side"
-SW-X-SE,sidewalk,box,25.50,0.00,-23.00,3.00,0.15,24.00,0,,"Cross street sidewalk, east side"
-BLD-N1,building,box,-46.00,0.00,21.00,8.00,8.50,20.00,0,,"Historic-scale lot, generic massing (not a specific building)"
-BLD-N2,building,box,-38.00,0.00,21.00,8.00,5.00,20.00,0,,"Historic-scale lot, generic massing (not a specific building)"
-BLD-N3,building,box,-30.00,0.00,21.00,8.00,8.50,20.00,0,,"Historic-scale lot, generic massing (not a specific building)"
-BLD-N4,building,box,-21.50,0.00,21.00,9.00,8.50,20.00,0,,"Historic-scale lot, generic massing (not a specific building)"
-BLD-N5,building,box,-10.50,0.00,21.00,7.00,5.00,20.00,0,,"Historic-scale lot, generic massing (not a specific building)"
-BLD-N6,building,box,-3.50,0.00,21.00,7.00,8.50,20.00,0,,"Historic-scale lot, generic massing (not a specific building)"
-BLD-N7,building,box,4.50,0.00,21.00,9.00,8.50,20.00,0,,"Historic-scale lot, generic massing (not a specific building)"
-BLD-S1,building,box,-46.00,0.00,-21.00,8.00,8.50,20.00,0,,"Historic-scale lot, generic massing (not a specific building)"
-BLD-S2,building,box,-38.00,0.00,-21.00,8.00,8.50,20.00,0,,"Historic-scale lot, generic massing (not a specific building)"
-BLD-S3,building,box,-30.00,0.00,-21.00,8.00,5.00,20.00,0,,"Historic-scale lot, generic massing (not a specific building)"
-BLD-S4,building,box,-21.50,0.00,-21.00,9.00,8.50,20.00,0,,"Historic-scale lot, generic massing (not a specific building)"
-BLD-S5,building,box,-10.50,0.00,-21.00,7.00,8.50,20.00,0,,"Historic-scale lot, generic massing (not a specific building)"
-BLD-S6,building,box,-3.50,0.00,-21.00,7.00,5.00,20.00,0,,"Historic-scale lot, generic massing (not a specific building)"
-BLD-S7,building,box,4.50,0.00,-21.00,9.00,8.50,20.00,0,,"Historic-scale lot, generic massing (not a specific building)"
-BLD-NE1,building,box,32.75,0.00,21.00,11.50,8.50,20.00,0,,Generic frontage
-BLD-NE2,building,box,44.25,0.00,21.00,11.50,12.00,20.00,0,,Placeholder landmark massing for navigation. Not a real building
-BLD-SE1,building,box,32.75,0.00,-21.00,11.50,8.50,20.00,0,,Generic frontage
-BLD-SE2,building,box,44.25,0.00,-21.00,11.50,5.00,20.00,0,,Generic frontage
-C1,cover,box,30.00,0.00,-7.20,4.50,1.50,1.50,0,1.5,"Parked-vehicle block, south kerb. Pre-contact cover"
-C2,cover,box,6.00,0.00,-7.20,4.50,1.50,1.50,0,1.5,"Parked-vehicle block, south kerb. First cover inside enemy detection"
-C3,cover,box,-24.00,0.00,-9.50,3.00,1.20,0.60,0,1.2,Planter / low wall on south sidewalk. Leaves 1.2 m gaps each side
-C4,cover,box,-2.00,0.00,7.20,4.50,1.50,1.50,0,1.5,"Parked-vehicle block, north kerb"
-C5,cover,box,-33.00,0.00,7.20,4.50,1.50,1.50,0,1.5,"Parked-vehicle block, north kerb"
-P0,encounter,spawn,38.00,0.00,-9.50,0.00,0.00,0.00,270,,"Player spawn, south sidewalk east of cross street. Yaw sign to verify in engine"
-OBJ,encounter,trigger,-40.00,0.00,-9.50,4.00,3.00,3.00,0,,Marked destination trigger (physics.trigger). Exactly-once completion in game layer
-E1,encounter,spawn,-10.00,0.00,9.50,0.00,0.00,0.00,180,,"Enemy archetype E1 spawn (placeholder identity). Idle, faces south"
-NAV,navigation,nav_bounds,0.00,0.00,0.00,100.00,1.10,70.00,0,,"NavOptions min=(-50.0,0,-35.0) max=(50.0,1.1,35.0) cellSize=0.5 agentWidth=0.6 agentHeight=1.7 stepHeight=0.45 maxSlope=46"
-ENC,encounter,level_bounds,0.00,0.00,0.00,100.00,3.00,70.00,0,,"Encounter bounds, 100 m x 70 m"
+id,group,kind,x,y,z,size_x,size_y,size_z,yaw_deg,material,cover_height_m,notes
+G00,ground,box,0.000,-1.000,0.000,48.000,1.000,44.000,0,asphalt,,Ground slab. Top at y=0 is carriageway level
+B-W,boundary,box,-24.250,0.000,0.000,0.500,3.000,44.500,0,boundary,,"West edge. Rail-side stand-in, not walkable"
+B-E,boundary,box,24.250,0.000,0.000,0.500,3.000,44.500,0,boundary,,East edge. I-25-side stand-in
+B-N,boundary,box,0.000,0.000,22.250,49.000,3.000,0.500,0,boundary,,North edge
+B-S,boundary,box,0.000,0.000,-22.250,49.000,3.000,0.500,0,boundary,,South edge
+SW-N,sidewalk,box,0.000,0.000,9.500,48.000,0.150,3.000,0,sidewalk,,North Main St sidewalk
+SW-S,sidewalk,box,0.000,0.000,-9.500,48.000,0.150,3.000,0,sidewalk,,South Main St sidewalk
+N1,building,box,-19.000,0.000,16.500,10.000,8.500,11.000,0,brick-a,,Two-storey frontage
+N2,building,box,-6.500,0.000,16.500,9.000,5.000,11.000,0,stucco,,Single-storey frontage
+N3-ROOF,building,box,6.500,3.000,16.500,11.000,5.500,11.000,0,brick-b,,Shop roof and upper mass
+N3-WL,interior,box,1.150,0.000,16.500,0.300,3.000,10.400,0,interior,,Shop west wall
+N3-WR,interior,box,11.850,0.000,16.500,0.300,3.000,10.400,0,interior,,Shop east wall
+N3-WB,interior,box,6.500,0.000,21.850,11.000,3.000,0.300,0,interior,,Shop back wall (no door)
+N3-WF1,interior,box,3.000,0.000,11.150,4.000,3.000,0.300,0,interior,,"Shop front wall, west of door"
+N3-WF2,interior,box,9.250,0.000,11.150,5.500,3.000,0.300,0,interior,,"Shop front wall, east of door"
+N3-LINTEL,interior,box,5.750,2.200,11.150,1.500,0.800,0.300,0,interior,,Lintel over door
+N4,building,box,18.000,0.000,16.500,12.000,8.500,11.000,0,brick-a,,Two-storey frontage
+S1,building,box,-18.000,0.000,-16.500,12.000,5.000,11.000,0,brick-b,,Single-storey frontage
+S2,building,box,-4.500,0.000,-16.500,9.000,8.500,11.000,0,brick-a,,Two-storey frontage
+S3,building,box,4.000,0.000,-16.500,8.000,5.000,11.000,0,stucco,,Single-storey frontage
+S4,building,box,17.500,0.000,-16.500,13.000,8.500,11.000,0,brick-a,,Two-storey frontage
+C1,cover,box,12.000,0.000,-3.000,4.500,1.500,1.500,0,cover-vehicle,1.50,"Stalled vehicle, carriageway"
+C2,cover,box,-2.500,0.000,-3.000,4.500,1.500,1.500,0,cover-vehicle,1.50,"Stalled vehicle, carriageway"
+C3,cover,box,4.000,0.000,-9.500,3.000,1.200,0.600,0,cover-wall,1.20,"Planter, south sidewalk. 1.2 m gaps each side"
+C4,cover,box,4.500,0.000,7.200,4.500,1.500,1.500,0,cover-vehicle,1.50,"Parked vehicle, north kerb"
+MARK,marker,prism,-11.500,0.000,-21.000,0.300,12.000,0.300,0,marker,,"Tall marker, visible above roof line"
+P0,encounter,spawn,18.000,0.000,-9.500,0.000,0.000,0.000,270,,,"Player spawn, south sidewalk, faces the alley"
+E1,encounter,spawn,-7.000,0.000,-9.500,0.000,0.000,0.000,90,,,Enemy archetype E1 spawn. Placeholder identity. Guards the alley mouth
+OBJ,encounter,trigger,-10.500,0.000,-17.500,2.400,3.000,2.400,0,objective,,"Objective trigger, back of dead-end alley. Exactly-once in game layer"
+NAV,navigation,nav,0.000,0.000,0.000,48.000,1.100,44.000,0,,,"NavGrid bounds, see NAV_OPTIONS"

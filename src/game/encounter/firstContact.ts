@@ -1,8 +1,12 @@
 /**
- * First Contact: one stationary hostile, one objective, and explicit success, failure, and retry.
+ * First Contact: one hostile, one objective, and explicit success, failure, and retry.
  *
- * Game-owned. It uses the engine's combat framework (enemies, damage, signals) and public
- * HUD and input APIs. It adds no engine rules. Its state lives in `EncounterState`.
+ * Objective (hybrid, chosen for A1.1): reach the gold pad (the level's `objective` trigger prop). The
+ * Townie guards the approach but does not decide the outcome. Its death is not a win. The player's
+ * death is a failure.
+ *
+ * Game-owned. It uses the engine's combat framework (enemies, damage, signals), the physics trigger
+ * events, and public HUD and input APIs. It adds no engine rules. Its state lives in `EncounterState`.
  *
  * Retry is a full teardown and rebuild, performed by the app (the app is disposed and created again).
  * This is the "full teardown" option in docs/M1_LIFECYCLE.md. Nothing carries over between attempts.
@@ -22,6 +26,7 @@ import { TOWNIE } from '../townie/townieDefinition.ts';
 import { townieStates } from '../townie/townieStates.ts';
 import type { TownieVisual } from '../townie/townieVisual.ts';
 import { EncounterState, type EncounterStatus } from './firstContactState';
+import { M0_OBJECTIVE_PAD } from '../sessionLevel';
 
 export type { EncounterStatus };
 
@@ -39,7 +44,16 @@ export interface EncounterInfo {
   readonly weapon: { readonly name: string; readonly magazine: number; readonly reserve: number } | null;
 }
 
-export const OBJECTIVE_TEXT = 'Eliminate the Hollowed Townie.';
+/**
+ * The completion trigger: a box over the pad, from the floor to 1.8 m (a standing hull's height), so the hull
+ * overlaps it. The pad's own slab is too thin for that, which is why the trigger is made here, not in the level.
+ */
+export const OBJECTIVE_TRIGGER = {
+  centre: vec3(M0_OBJECTIVE_PAD.position.x, 0.9, M0_OBJECTIVE_PAD.position.z),
+  halfExtents: vec3(M0_OBJECTIVE_PAD.size.x / 2, 0.9, M0_OBJECTIVE_PAD.size.z / 2),
+};
+
+export const OBJECTIVE_TEXT = 'Reach the gold pad. The Hollowed Townie is in the way.';
 const HUD_ID = 'first-contact';
 const RESULT_CLASS = 'fc-result';
 const RETRY_KEY = 'KeyR';
@@ -60,6 +74,8 @@ export class FirstContactEncounter {
   private readonly playerId: number;
   private readonly unsubscribeDamage: () => void;
   private readonly unsubscribeState: () => void;
+  private padBody: number | null = null;
+  private unsubscribePad: (() => void) | null = null;
   private readonly abort = new AbortController();
   private readonly result: HTMLElement;
   private readonly hud: HudWidget;
@@ -82,9 +98,9 @@ export class FirstContactEncounter {
     options.visual.attach(agent);
     this.hostileId = agent.entity.id;
 
+    // Only the player's death decides the outcome. The Townie's death does not, so the pad stays the objective.
     this.unsubscribeDamage = combat.damage.onDeath.subscribe((event: DamageEvent) => {
-      if (event.targetId === this.hostileId) this.conclude('succeed');
-      else if (event.targetId === this.playerId) this.conclude('fail');
+      if (event.targetId === this.playerId) this.conclude('fail');
     });
 
     const hostileEntity = agent.entity;
@@ -140,9 +156,36 @@ export class FirstContactEncounter {
     return this.playerId;
   }
 
-  /** Begins the encounter once the player has entered play. Idempotent. */
+  /**
+   * Begins the encounter once the player has entered play. Idempotent. Physics is initialised before the
+   * engine is ready, so the pad's trigger events can be subscribed here.
+   */
   start(): void {
+    if (this.padBody === null) this.createPadTrigger();
     if (this.state.start()) this.syncHud();
+  }
+
+  /**
+   * Creates the completion trigger and listens for the player entering it. The engine reports every entry,
+   * so a second entry, or one after the outcome, is refused by `EncounterState` (success only from `active`).
+   */
+  private createPadTrigger(): void {
+    const { parts } = this.options;
+    const physics = parts.physics;
+    if (!physics) throw new Error('First Contact needs physics for its objective pad.');
+    const world = physics.world;
+    const padBody = world.createBody({
+      name: 'First Contact objective trigger',
+      motion: 'static',
+      pose: { position: OBJECTIVE_TRIGGER.centre, rotation: { x: 0, y: 0, z: 0, w: 1 } },
+      shapes: [{ kind: 'box', halfExtents: OBJECTIVE_TRIGGER.halfExtents }],
+      trigger: true,
+    });
+    this.padBody = padBody;
+    this.unsubscribePad = world.onEvent.subscribe((event) => {
+      if (event.kind !== 'trigger-enter' || event.bodyA !== padBody || event.entityB !== this.playerId) return;
+      this.conclude('succeed');
+    });
   }
 
   /** Removes everything this encounter added, leaving the engine to clean up its own systems. */
@@ -151,6 +194,10 @@ export class FirstContactEncounter {
     this.disposed = true;
     this.abort.abort();
     this.unsubscribeDamage();
+    this.unsubscribePad?.();
+    this.unsubscribePad = null;
+    if (this.padBody !== null) this.options.parts.physics?.world.destroyBody(this.padBody);
+    this.padBody = null;
     this.unsubscribeState();
     this.options.parts.hud.remove(HUD_ID);
     this.result.remove();
@@ -161,7 +208,7 @@ export class FirstContactEncounter {
     const status = this.state.status;
     const detail =
       status === 'success'
-        ? 'The Hollowed Townie is down. Press R to retry.'
+        ? 'You reached the pad. Press R to retry.'
         : status === 'failure'
           ? 'You were overwhelmed. Press R to retry.'
           : status === 'active'

@@ -67,9 +67,10 @@ export interface GameApp {
   getSnapshot(): GameAppSnapshot;
 }
 
+/** Walk 7 / sprint 10 m/s, as chosen for A1.1 (the engine defaults). Was 5.5 / 8.5. */
 export const DEFAULT_M0_MOVEMENT: Partial<MovementConfig> = {
-  maxSpeed: 5.5,
-  sprintSpeed: 8.5,
+  maxSpeed: 7,
+  sprintSpeed: 10,
   jumpHeight: 1.25,
   gravity: 18,
 };

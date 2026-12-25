@@ -356,6 +356,34 @@ const fireAt = async (page, shots) => {
     await page.waitForTimeout(320);
   }
 };
+// The objective pad (src/game/sessionLevel.ts) is 6 m north of the start, behind a barrier and past the Townie.
+// The route runs east of the barrier (x 2.5), then west onto the pad. Yaw stays 0 (no look input), so W is +Z
+// and D is +X. Keys are held in short bursts and steered from the reported position. The Townie pursues and
+// physically blocks, so a walk started with it alive stops at it; callers defeat it first (the pad still wins).
+const PAD_ROUTE = [[2.5, -6], [2.5, 4], [0, 6]];
+const walkToPad = async (page, timeoutMs = 45000) => {
+  const deadline = Date.now() + timeoutMs;
+  for (const [tx, tz] of PAD_ROUTE) {
+    for (;;) {
+      if (Date.now() > deadline) throw new Error(`walk to pad timed out; state ${JSON.stringify((await snapshot(page)).encounter)}`);
+      const snap = await snapshot(page);
+      if (snap.encounter?.status === 'success') return;
+      const { x, z } = snap.playerPosition;
+      const dx = tx - x;
+      const dz = tz - z;
+      if (Math.hypot(dx, dz) < 0.6) break;
+      const key = Math.abs(dz) >= Math.abs(dx) ? (dz > 0 ? 'KeyW' : 'KeyS') : (dx > 0 ? 'KeyD' : 'KeyA');
+      await page.evaluate(() => document.activeElement?.blur());
+      await page.keyboard.down(key);
+      await page.waitForTimeout(250);
+      await page.keyboard.up(key);
+      await page.waitForTimeout(60);
+    }
+  }
+};
+const waitForHostileDown = async (page) => {
+  await page.waitForFunction(() => window.__ETHICS_OF_WAR_INSPECT__?.getSnapshot().encounter?.hostileAlive === false, null, { timeout: 30000, polling: 100 });
+};
 const waitForSuccess = async (page) => {
   try {
     await page.waitForFunction(() => window.__ETHICS_OF_WAR_INSPECT__?.getSnapshot().encounter?.status === 'success', null, { timeout: 30000, polling: 100 });
@@ -375,35 +403,46 @@ await check('First Contact: the sidearm and hostile are present when play starts
   assert.equal(info.playerHealth, 100, 'no damage at the start of play');
   assert.deepEqual(info.weapon, { name: 'Huerfano .45', magazine: 7, reserve: 49 });
   assert.equal((await snapshot(page)).viewmodelBuilt, true);
-  await page.getByText('Eliminate the Hollowed Townie.').waitFor();
+  await page.getByText('Reach the gold pad. The Hollowed Townie is in the way.').waitFor();
   assert.equal((await snapshot(page)).townieFigures, 1, 'one Townie figure is drawn');
   await shot(page, 'first-contact-start');
 });
 
-await check('First Contact: held sidearm fires through the engine, hits the Townie, and completes the objective', async (page) => {
+await check('First Contact: held sidearm fires through the engine and hits the Townie (combat path)', async (page) => {
   await page.getByRole('button', { name: 'Start' }).waitFor({ timeout: 30000 });
   await enterPlay(page);
   await page.waitForTimeout(600);
   await fireAt(page, 3);
-  await waitForSuccess(page);
+  await waitForHostileDown(page);
   const info = (await snapshot(page)).encounter;
   assert.equal(info.hostileAlive, false, 'three hits should defeat the Townie');
   assert.equal(info.weapon.magazine, 4, 'each click should spend exactly one round');
+  // Hybrid objective: the Townie's death is not a win. The pad still decides the outcome.
+  assert.equal(info.status, 'active', 'killing the Townie must not complete the objective');
+});
+
+await check('First Contact: walking onto the gold pad completes the objective once', async (page) => {
+  await page.getByRole('button', { name: 'Start' }).waitFor({ timeout: 30000 });
+  await enterPlay(page);
+  await page.waitForTimeout(600);
+  await fireAt(page, 3);
+  await waitForHostileDown(page);
+  await walkToPad(page);
+  await waitForSuccess(page);
+  const info = (await snapshot(page)).encounter;
+  assert.equal(info.status, 'success');
   await page.getByText('Objective complete').waitFor();
   await page.getByRole('button', { name: 'Retry encounter' }).waitFor();
   await shot(page, 'first-contact-success');
 });
 
-await check('First Contact: retry rebuilds the encounter without duplicate models, HUD, or listeners', async (page) => {
+await check('First Contact: retry rebuilds the encounter, and the pad completes again on the new attempt', async (page) => {
   await page.getByRole('button', { name: 'Start' }).waitFor({ timeout: 30000 });
   await enterPlay(page);
   await page.waitForTimeout(600);
-  // Keep firing until the Townie falls. Individual shots can miss at this range, so allow up to eight presses.
-  for (let attempt = 0; attempt < 8; attempt++) {
-    await fireAt(page, 1);
-    const status = (await snapshot(page)).encounter.status;
-    if (status !== 'active') break;
-  }
+  await fireAt(page, 3);
+  await waitForHostileDown(page);
+  await walkToPad(page);
   await waitForSuccess(page);
 
   // Pointer lock is still held after the outcome, so retry with the key the panel shows (R).
@@ -424,6 +463,12 @@ await check('First Contact: retry rebuilds the encounter without duplicate model
   await page.waitForTimeout(600);
   await fireAt(page, 1);
   assert.equal((await snapshot(page)).encounter.weapon.magazine, 6, 'one shot after retry spends one round, so no duplicate fire listener');
+  // The pad must complete the new attempt too. The Townie is defeated first, as on the first attempt.
+  await fireAt(page, 6);
+  await waitForHostileDown(page);
+  await walkToPad(page);
+  await waitForSuccess(page);
+  assert.equal((await snapshot(page)).encounter.status, 'success');
 });
 
 const noGpu = await chromium.launch({

@@ -21,7 +21,8 @@ describe('M0 session level and engine baseline', () => {
     const built = buildLevel(M0_SESSION_LEVEL);
     expect(built.definition.id).toBe('m0-integration-chamber');
     expect(built.solids.length).toBe(12);
-    expect(built.props).toHaveLength(0);
+    // One prop: the First Contact objective pad (a trigger). See firstContactObjective.test.ts.
+    expect(built.props).toHaveLength(1);
     expect(built.definition.spawns[0]?.id).toBe('start');
   });
 });

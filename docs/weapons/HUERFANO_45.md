@@ -53,7 +53,7 @@ Limitations of this approach are listed in §8.
 The brief's scope includes one enemy archetype, one objective, and success and failure states. I built the smallest reliable version on the engine's enemy framework (`src/game/encounter/`):
 
 - **Enemy**: `HOSTILE_SENTRY`, a stationary archetype (`holdsPosition: true`, so no navigation grid is needed), 100 health, 26 m perception range, 110° field of view, sidearm attack at 7 damage, 100 rpm. Placed at `(0,0,-1)`, 6.5 m straight ahead of the start, so it is visible at once and has a clear line of fire. Its materials are declared in the chamber's level definition, using the project palette.
-- **Objective**: "Eliminate the hostile sentry." Visible in the HUD with the state.
+- **Objective**: "Reach the gold pad. The Hollowed Townie is in the way." Visible in the HUD with the state. (Hybrid objective, A1.1: the Townie's death is not a win.)
 - **States** (`firstContactState.ts`, pure, unit-tested): `ready → active → success | failure`, idempotent, and a reset to `ready`. A second outcome is refused.
 - **Failure**: the player has `Health` (100) set through the public API, so the engine's damage system resolves player death.
 - **Outcome handling**: on either result, the sentry is cleared, input is disabled, and a result panel appears with a Retry button. Retry also works with `R`, because pointer lock swallows clicks on DOM buttons.

@@ -132,7 +132,8 @@ export class ViewmodelPose {
     this.swayY = approach(this.swayY, clamp(-pitchRate * 0.006, -0.012, 0.012), 10, dt);
 
     // Walk bob: a small figure-eight, faded out in the air and when still.
-    const speedFactor = clamp(sample.speed / 5.5, 0, 1);
+    // Normalised to walk speed (DEFAULT_M0_MOVEMENT.maxSpeed, 7 m/s).
+    const speedFactor = clamp(sample.speed / 7, 0, 1);
     const moving = sample.grounded && speedFactor > 0.05;
     this.bobAmount = approach(this.bobAmount, moving ? speedFactor : 0, 6, dt);
     if (moving) this.bobPhase += dt * Math.PI * 2 * (1.6 + 0.6 * speedFactor);

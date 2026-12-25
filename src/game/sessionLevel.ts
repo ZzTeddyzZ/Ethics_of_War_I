@@ -1,5 +1,11 @@
 import { vec3, type LevelDefinition } from '../../vendor/ethics-i-engine/engine/index.ts';
 
+/** The First Contact objective pad: the visible marker on the floor (base position, metres). */
+export const M0_OBJECTIVE_PAD = {
+  position: vec3(0, 0, 6),
+  size: vec3(3, 0.1, 3),
+} as const;
+
 /**
  * Minimal graybox test chamber for Milestone 0 (engine integration proof).
  *
@@ -56,6 +62,12 @@ export const M0_SESSION_LEVEL: LevelDefinition = {
       color: '#44768a',
       accent: '#1f3742',
       pattern: 'plain',
+    },
+    // First Contact objective pad: the player must stand on it (see firstContact.ts). Gold, like the visor.
+    objective: {
+      color: '#e6b949',
+      accent: '#7a5c00',
+      pattern: 'fiducial',
     },
   },
   spawns: [
@@ -136,6 +148,19 @@ export const M0_SESSION_LEVEL: LevelDefinition = {
       sides: 6,
       height: 2.8,
       radius: 0.9,
+    },
+  ],
+  // First Contact objective pad: a thin walkable marker, 6 m north of spawn and past the Townie. The
+  // completion trigger is not a level prop: the encounter creates it (see OBJECTIVE_TRIGGER in firstContact.ts),
+  // because a trigger prop is the same thickness as this slab and a standing hull would never overlap it.
+  props: [
+    {
+      kind: 'box',
+      name: 'objective pad',
+      material: 'objective',
+      position: M0_OBJECTIVE_PAD.position,
+      size: M0_OBJECTIVE_PAD.size,
+      tags: ['objective'],
     },
   ],
   decals: [
