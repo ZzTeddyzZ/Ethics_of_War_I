@@ -37,7 +37,6 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
-      checks: write # only for the Cargo.lock bootstrap transfer (see below)
     outputs:
       version: ${{ steps.collect.outputs.version }}
       short_commit: ${{ steps.collect.outputs.short_commit }}
@@ -84,30 +83,12 @@ jobs:
           npm test
           npm run build
 
-      - name: Resolve Rust lockfile policy
-        id: lock
-        shell: bash
-        run: |
-          set -euo pipefail
-          if git ls-files --error-unmatch src-tauri/Cargo.lock >/dev/null 2>&1; then
-            echo "locked=--locked" >> "$GITHUB_OUTPUT"
-            echo "Cargo.lock is committed: building with --locked."
-          else
-            echo "locked=" >> "$GITHUB_OUTPUT"
-            echo "::warning::src-tauri/Cargo.lock is not committed. It is generated here and uploaded as an artifact; commit it to make Rust builds reproducible."
-          fi
-
       - name: Build NSIS installer
         shell: bash
-        env:
-          LOCKED: ${{ steps.lock.outputs.locked }}
         run: |
           set -euo pipefail
-          if [ -n "$LOCKED" ]; then
-            npm run desktop:build -- -- "$LOCKED"
-          else
-            npm run desktop:build
-          fi
+          # --locked: the build fails if src-tauri/Cargo.lock is out of date with Cargo.toml.
+          npm run desktop:build -- -- --locked
 
       - name: Compute bumped version for the upgrade test
         id: bump
@@ -136,7 +117,6 @@ jobs:
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_smoke }}
         shell: bash
         env:
-          LOCKED: ${{ steps.lock.outputs.locked }}
           VERSION_NEW: ${{ steps.bump.outputs.version_new }}
           # The frontend bundle is built by beforeBuildCommand; it must show the test version too.
           ETHICS_OF_WAR_APP_VERSION: ${{ steps.bump.outputs.version_new }}
@@ -146,21 +126,8 @@ jobs:
           # This build is never published; the release installer above has no debugging port.
           config="$RUNNER_TEMP/smoke-test-config.json"
           node tests/desktop/make-test-config.mjs --out "$config" --version "$VERSION_NEW"
-          if [ -n "$LOCKED" ]; then
-            npx tauri build --bundles nsis --config "$config" -- "$LOCKED"
-          else
-            npx tauri build --bundles nsis --config "$config"
-          fi
+          npx tauri build --bundles nsis --config "$config" -- --locked
           node scripts/desktop/collect-installer.mjs --out desktop-smoke-installers --version "$VERSION_NEW" --upgrade-test
-
-      - name: Publish generated Cargo.lock (bootstrap until it is committed)
-        if: ${{ steps.lock.outputs.locked == '' }}
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          node scripts/desktop/publish-cargo-lock.mjs
 
       - name: Upload release installer artifact
         uses: actions/upload-artifact@v7
