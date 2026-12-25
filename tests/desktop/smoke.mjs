@@ -72,6 +72,19 @@ function save() {
   writeFileSync(path.join(outDir, 'desktop-smoke-report.json'), JSON.stringify(report, null, 2));
 }
 
+/**
+ * Like step(), but a failure is recorded and the run continues. Used only for checks whose
+ * failure does not invalidate later checks, so one run can report several problems.
+ * The verdict still fails if any step failed.
+ */
+async function softStep(name, body) {
+  try {
+    await step(name, body);
+  } catch {
+    // step() already recorded the failure and annotated it.
+  }
+}
+
 async function step(name, body) {
   const entry = { name, status: 'running', startedAt: new Date().toISOString() };
   report.steps.push(entry);
@@ -448,29 +461,43 @@ async function main() {
     await waitState('paused');
   });
 
-  await step('maximize and restore resize the rendered canvas', async () => {
-    // The window's outer size changes with maximise, but the page's client size changes by less
-    // than the invisible frame, and on a runner whose screen is close to the 1280 px default
-    // window the change can be small. So compare what changed, in the same direction, against the
-    // window, and report every measurement. Thresholds are small on purpose.
+  await softStep('maximize and restore resize the rendered canvas', async () => {
+    // The window's outer size changes with maximise. The page's size is compared against the window
+    // in both dimensions. The window is always restored, even when a check fails, so later checks
+    // start from the same state. On failure, the page and window measurements are in the message.
     const measure = () => page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
     const before = ps('window', { ProcessId: appPid, Op: 'state' });
     const pageBefore = await measure();
     const max = ps('window', { ProcessId: appPid, Op: 'maximize' });
     const windowDeltaW = max.Width - before.Width;
     const windowDeltaH = max.Height - before.Height;
-    assert.ok(windowDeltaW !== 0 || windowDeltaH !== 0, `maximize did not change the window (${before.Width}x${before.Height})`);
-    await waitFor('the page to change size after maximize', async () => {
-      const now = await measure();
-      return Math.abs(now.w - pageBefore.w) >= 4 || Math.abs(now.h - pageBefore.h) >= 4;
-    }, 20000);
-    const pageMax = await measure();
-    const sameDirection = (pageDelta, windowDelta) => pageDelta === 0 || windowDelta === 0 || Math.sign(pageDelta) === Math.sign(windowDelta);
-    assert.ok(sameDirection(pageMax.w - pageBefore.w, windowDeltaW) && sameDirection(pageMax.h - pageBefore.h, windowDeltaH),
-      `page ${pageBefore.w}x${pageBefore.h} -> ${pageMax.w}x${pageMax.h} does not follow the window ${before.Width}x${before.Height} -> ${max.Width}x${max.Height}`);
-    await page.screenshot({ path: path.join(outDir, 'page-02-maximized.png') });
-    ps('screenshot', { ProcessId: appPid, OutFile: path.join(outDir, 'desktop-03-maximized.png') });
-    const restoredWindow = ps('window', { ProcessId: appPid, Op: 'restore' });
+    let pageMax = null;
+    let restoredWindow = null;
+    try {
+      const changed = async () => {
+        const now = await measure();
+        return Math.abs(now.w - pageBefore.w) >= 4 || Math.abs(now.h - pageBefore.h) >= 4;
+      };
+      let grew = false;
+      const deadline = Date.now() + 20000;
+      while (!grew && Date.now() < deadline) {
+        grew = await changed();
+        if (!grew) await sleep(500);
+      }
+      pageMax = await measure();
+      const diagnostics = () => {
+        const current = ps('window', { ProcessId: appPid, Op: 'state' });
+        return `page ${pageBefore.w}x${pageBefore.h} -> ${pageMax.w}x${pageMax.h}; window ${before.Width}x${before.Height} -> ${max.Width}x${max.Height} (now ${current.Width}x${current.Height}, maximized ${current.Maximized}, screen ${max.ScreenWidth}x${max.ScreenHeight})`;
+      };
+      assert.ok(grew, `the page did not change size after maximize: ${diagnostics()}`);
+      const sameDirection = (pageDelta, windowDelta) => pageDelta === 0 || windowDelta === 0 || Math.sign(pageDelta) === Math.sign(windowDelta);
+      assert.ok(sameDirection(pageMax.w - pageBefore.w, windowDeltaW) && sameDirection(pageMax.h - pageBefore.h, windowDeltaH),
+        `the page does not follow the window: ${diagnostics()}`);
+      await page.screenshot({ path: path.join(outDir, 'page-02-maximized.png') });
+      ps('screenshot', { ProcessId: appPid, OutFile: path.join(outDir, 'desktop-03-maximized.png') });
+    } finally {
+      restoredWindow = ps('window', { ProcessId: appPid, Op: 'restore' });
+    }
     await waitFor('the page to return to its original size', async () => {
       const now = await measure();
       return Math.abs(now.w - pageBefore.w) < 4 && Math.abs(now.h - pageBefore.h) < 4;
@@ -484,7 +511,7 @@ async function main() {
     };
   });
 
-  await step('resizing the window to 1100x640 resizes the canvas and stays usable', async () => {
+  await softStep('resizing the window to 1100x640 resizes the canvas and stays usable', async () => {
     const result = ps('window', { ProcessId: appPid, Op: 'size', Width: 1100, Height: 640 });
     assert.ok(Math.abs(result.Width - 1100) <= 4, `window width ${result.Width}`);
     await waitFor('the page to match the new size', async () => Math.abs((await page.evaluate(() => window.innerWidth)) - 1100) <= 24, 20000);
@@ -558,7 +585,7 @@ async function main() {
 
 try {
   await main();
-  report.verdict = 'pass';
+  report.verdict = report.steps.some((entry) => entry.status !== 'pass') ? 'fail' : 'pass';
 } catch (error) {
   fatal = error;
   report.verdict = 'fail';
@@ -595,4 +622,4 @@ try {
 const passed = report.steps.filter((entry) => entry.status === 'pass').length;
 annotate('notice', 'Desktop smoke verdict', `${report.verdict}: ${passed} of ${report.steps.length} steps passed`);
 console.log(`\nDesktop smoke verdict: ${report.verdict}`);
-if (fatal) process.exit(1);
+if (fatal || report.verdict !== 'pass') process.exit(1);
