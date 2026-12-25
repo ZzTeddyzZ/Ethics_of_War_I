@@ -32,6 +32,30 @@ public static class EowWin32 {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern int GetWindowTextLength(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+  public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+  // Process.MainWindowHandle returned a 16x16 window of the game process after the focus steps
+  // (run 51693782968), so the game's main window is chosen here: the largest visible, titled
+  // top-level window owned by the process.
+  public static IntPtr FindMainWindow(uint pid) {
+    IntPtr best = IntPtr.Zero;
+    long bestArea = 0;
+    EnumWindows(delegate(IntPtr h, IntPtr l) {
+      uint owner;
+      GetWindowThreadProcessId(h, out owner);
+      if (owner != pid || !IsWindowVisible(h) || GetWindowTextLength(h) == 0) return true;
+      RECT r;
+      GetWindowRect(h, out r);
+      long area = (long)(r.Right - r.Left) * (long)(r.Bottom - r.Top);
+      if (area > bestArea) { bestArea = area; best = h; }
+      return true;
+    }, IntPtr.Zero);
+    return best;
+  }
   [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
   [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
@@ -128,7 +152,7 @@ function Get-ForegroundPid {
 
 function Get-WindowInfo([int]$TargetPid) {
   $proc = Get-Process -Id $TargetPid
-  $handle = $proc.MainWindowHandle
+  $handle = [EowWin32]::FindMainWindow([uint32]$TargetPid)
   if ($handle -eq [IntPtr]::Zero) { throw "process $TargetPid has no main window yet" }
   $rect = New-Object EowWin32+RECT
   [void][EowWin32]::GetWindowRect($handle, [ref]$rect)
@@ -236,9 +260,10 @@ switch ($Action) {
         Start-Sleep -Milliseconds 800
       }
       'close' {
-        # Ask the window to close, as the title-bar close button does.
-        $proc = Get-Process -Id $ProcessId
-        [void]$proc.CloseMainWindow()
+        # Ask the window to close, as the title-bar close button does (WM_CLOSE to the main window).
+        $handle = [EowWin32]::FindMainWindow([uint32]$ProcessId)
+        if ($handle -eq [IntPtr]::Zero) { throw "no main window to close for process $ProcessId" }
+        [void][EowWin32]::PostMessage($handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
       }
       default { throw "unknown window op: $Op" }
     }
