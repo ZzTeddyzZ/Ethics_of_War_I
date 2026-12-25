@@ -1,0 +1,44 @@
+{
+  "blend_bytes": 194267,
+  "blender_version": "5.0.1",
+  "export_settings": {
+    "export_animation_mode": "ACTIONS",
+    "export_animations": true,
+    "export_apply": false,
+    "export_force_sampling": true,
+    "export_format": "GLB",
+    "export_image_format": "AUTO",
+    "export_materials": "EXPORT",
+    "export_normals": true,
+    "export_optimize_animation_size": false,
+    "export_skins": true,
+    "export_tangents": true,
+    "export_texcoords": true,
+    "export_vertex_color": "MATERIAL",
+    "export_yup": true,
+    "use_selection": true
+  },
+  "glb_bytes": 4491252,
+  "materials": 4,
+  "meshes": 18,
+  "texture_sizes": {
+    "graphite_roughness.png": [
+      512,
+      512
+    ],
+    "gunmetal_roughness.png": [
+      1024,
+      1024
+    ],
+    "polymer_roughness.png": [
+      1024,
+      1024
+    ],
+    "polymer_stipple_normal.png": [
+      1024,
+      1024
+    ]
+  },
+  "triangles": 5916,
+  "vertices": 3004
+}

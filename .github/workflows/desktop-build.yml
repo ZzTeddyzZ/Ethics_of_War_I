@@ -1,0 +1,230 @@
+name: Desktop build (Windows)
+
+# Builds the Windows NSIS installer for Ethics of War I and smoke-tests the
+# installed application on a fresh Windows runner.
+#
+# Artifacts only: this workflow never creates a GitHub Release. Releases come later.
+
+# SOURCE_SHA is the commit that was built and tested. On pull_request events GITHUB_SHA is a
+# synthetic merge commit, so use the PR head instead.
+env:
+  SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+  ETHICS_OF_WAR_BUILD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      run_smoke:
+        description: Install, launch, upgrade, and uninstall the packaged app on a Windows runner
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build NSIS installer (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.collect.outputs.version }}
+      short_commit: ${{ steps.collect.outputs.short_commit }}
+      installer: ${{ steps.collect.outputs.installer }}
+      sha256: ${{ steps.collect.outputs.sha256 }}
+      version_new: ${{ steps.bump.outputs.version_new }}
+      artifact_name: ${{ steps.names.outputs.artifact_name }}
+    steps:
+      - name: Check out repository and pinned engine submodule
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Verify pinned engine submodule is clean
+        shell: bash
+        run: |
+          set -euo pipefail
+          git submodule status --recursive
+          test -f vendor/ethics-i-engine/engine/index.ts
+          test -z "$(git -C vendor/ethics-i-engine status --porcelain)"
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Set up Rust (stable, MSVC)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install dependencies from lockfile
+        run: npm ci
+
+      - name: Typecheck, headless tests, and browser bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: Build NSIS installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          # --locked: the build fails if src-tauri/Cargo.lock is out of date with Cargo.toml.
+          npm run desktop:build -- -- --locked
+
+      - name: Compute bumped version for the upgrade test
+        id: bump
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          IFS=. read -r major minor patch <<< "$version"
+          echo "version_new=${major}.${minor}.$((patch + 1))" >> "$GITHUB_OUTPUT"
+
+      - name: Verify and record the release installer
+        id: collect
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/desktop/collect-installer.mjs --out desktop-artifacts
+
+      - name: Name the artifact by version and commit
+        id: names
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "artifact_name=ethics-of-war-i-windows-x64-${{ steps.collect.outputs.version }}-${{ steps.collect.outputs.short_commit }}" >> "$GITHUB_OUTPUT"
+
+      - name: Build test-only upgrade installer (bumped version, DevTools endpoint enabled)
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_smoke }}
+        shell: bash
+        env:
+          VERSION_NEW: ${{ steps.bump.outputs.version_new }}
+          # The frontend bundle is built by beforeBuildCommand; it must show the test version too.
+          ETHICS_OF_WAR_APP_VERSION: ${{ steps.bump.outputs.version_new }}
+        run: |
+          set -euo pipefail
+          # Test-only configuration: bumped version and the WebView2 debugging arguments.
+          # This build is never published; the release installer above has no debugging port.
+          config="$RUNNER_TEMP/smoke-test-config.json"
+          node tests/desktop/make-test-config.mjs --out "$config" --version "$VERSION_NEW"
+          npx tauri build --bundles nsis --config "$config" -- --locked
+          node scripts/desktop/collect-installer.mjs --out desktop-smoke-installers --version "$VERSION_NEW" --upgrade-test
+
+      - name: Upload release installer artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.names.outputs.artifact_name }}
+          path: |
+            desktop-artifacts/*.exe
+            desktop-artifacts/BUILD-INFO.txt
+            src-tauri/Cargo.lock
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload smoke-test upgrade installer
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_smoke }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-smoke-installers-${{ github.run_id }}
+          path: |
+            desktop-smoke-installers/*.exe
+            desktop-smoke-installers/BUILD-INFO-*.txt
+          if-no-files-found: error
+          retention-days: 2
+
+      - name: Summarise the build
+        shell: bash
+        run: |
+          {
+            echo "## Windows installer build"
+            echo ""
+            echo "- Application version: \`${{ steps.collect.outputs.version }}\`"
+            echo "- Source commit: \`${SOURCE_SHA}\`"
+            echo "- Installer: \`${{ steps.collect.outputs.installer }}\`"
+            echo "- SHA-256: \`${{ steps.collect.outputs.sha256 }}\`"
+            echo "- Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "- Build date (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  smoke:
+    name: Install, run, upgrade, and uninstall the packaged app (Windows)
+    needs: build
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_smoke }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository (no submodule needed for the smoke test)
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies from lockfile
+        run: npm ci
+
+      - name: Download release installer
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}
+          path: installers/release
+
+      - name: Download smoke-test upgrade installer
+        uses: actions/download-artifact@v8
+        with:
+          name: desktop-smoke-installers-${{ github.run_id }}
+          path: installers/upgrade
+
+      - name: Install, launch, exercise, upgrade, and uninstall
+        shell: bash
+        env:
+          EXPECT_VERSION_OLD: ${{ needs.build.outputs.version }}
+          EXPECT_COMMIT_SHORT: ${{ needs.build.outputs.short_commit }}
+          EXPECT_VERSION_NEW: ${{ needs.build.outputs.version_new }}
+          SMOKE_OUT: desktop-smoke
+        run: |
+          set -euo pipefail
+          # Artifacts keep the repository-relative folders they were uploaded from, so the
+          # installers sit below desktop-artifacts/ and desktop-smoke-installers/. Search.
+          release=$(find installers/release -name '*-x64-setup.exe' ! -name '*upgrade-test*' | head -n 1)
+          upgrade=$(find installers/upgrade -name '*-upgrade-test-*-x64-setup.exe' | head -n 1)
+          if [ -z "$release" ] || [ -z "$upgrade" ]; then
+            echo "::error::Installers not found after download."
+            find installers -type f
+            exit 1
+          fi
+          export DESKTOP_INSTALLER_OLD="$(cygpath -w "$(realpath "$release")")"
+          export DESKTOP_INSTALLER_NEW="$(cygpath -w "$(realpath "$upgrade")")"
+          echo "Old installer: $DESKTOP_INSTALLER_OLD"
+          echo "New installer: $DESKTOP_INSTALLER_NEW"
+          node tests/desktop/smoke.mjs
+
+      - name: Upload smoke-test report and screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-smoke-report-${{ needs.build.outputs.version }}-${{ needs.build.outputs.short_commit }}
+          path: desktop-smoke
+          if-no-files-found: warn
+          retention-days: 30

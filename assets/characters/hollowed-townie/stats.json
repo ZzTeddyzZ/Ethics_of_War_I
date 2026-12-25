@@ -1,0 +1,54 @@
+{
+  "blend_bytes": 918612,
+  "blender_version": "5.0.1",
+  "bones": 20,
+  "clips": [
+    "Idle",
+    "Shamble",
+    "Detect",
+    "Attack",
+    "Hurt",
+    "Death",
+    "JointTest"
+  ],
+  "export_settings": {
+    "export_animation_mode": "ACTIONS",
+    "export_animations": true,
+    "export_apply": false,
+    "export_force_sampling": true,
+    "export_format": "GLB",
+    "export_image_format": "AUTO",
+    "export_materials": "EXPORT",
+    "export_normals": true,
+    "export_optimize_animation_size": false,
+    "export_skins": true,
+    "export_tangents": true,
+    "export_texcoords": true,
+    "export_vertex_color": "MATERIAL",
+    "export_yup": true,
+    "use_selection": true
+  },
+  "glb_bytes": 3926448,
+  "materials": 9,
+  "meshes": 12,
+  "texture_sizes": {
+    "canvas_colour.png": [
+      512,
+      512
+    ],
+    "canvas_normal.png": [
+      512,
+      512
+    ],
+    "denim_colour.png": [
+      512,
+      512
+    ],
+    "denim_normal.png": [
+      512,
+      512
+    ]
+  },
+  "triangles": 30832,
+  "vertices": 15486
+}
