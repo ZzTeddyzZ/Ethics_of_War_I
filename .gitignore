@@ -11,3 +11,5 @@ verify.log
 /desktop-smoke-installers/
 /installers/
 assets/tools/_out/
+*.blend1
+__pycache__/

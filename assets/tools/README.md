@@ -44,3 +44,10 @@ The sandbox lacks several X11/GL shared libraries that `bpy` links at load time 
 
 - `feasibility/probe.blend`, `feasibility/probe.glb`: the probe source and export.
 - `feasibility/glb_probe_browser.png`: Chromium render of the probe.
+
+## Stage B tooling (added)
+
+- `blender/common.py`: shared helpers used by both asset scripts (solid-geometry builders, procedural textures written as PNG, GLB export settings, stats).
+- `blender/run_blender.sh`: runs a script in desktop Blender (`blender -b --factory-startup -P`) or with a `bpy` Python (`BLENDER_BIN=...`).
+- `preview/`: Babylon preview harness. Loads the **actual exported GLB** through Babylon's glTF loader, renders requested views, and writes PNGs and a load log. It is a review tool, not part of the game, and it is not imported by `src/`.
+- Sandbox-only: the X11/GL stub libraries and the `/tmp` Chromium paths are environment workarounds for this sandbox. They are not part of any documented procedure.
