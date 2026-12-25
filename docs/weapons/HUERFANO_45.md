@@ -104,3 +104,12 @@ Automated results on the final code: `npm run typecheck` clean; `npx vitest run`
 - **Stationary sentry over patrolling enemies.** Navigation is not required, and the one-enemy scope is kept small and predictable.
 - **Keyboard `R` for retry** because a locked pointer cannot click buttons.
 - **No new dependencies.**
+
+## M1.1 redesign (procedural, still provisional)
+
+- Modelled with lofted solids (superellipse slide, raked grip, turned barrel and crowned muzzle, tube trigger guard) plus small boxes for serrations, the ejection port, fasteners, and sight blades. Source: `src/game/geometry/loftData.ts` (pure, unit-tested) and `src/game/viewmodel/huerfano45Model.ts`.
+- Moving parts: the slide cycles rearward on each shot (`viewmodel/mechanics.ts`, unit-tested), and the magazine drops out of the grip during reload.
+- Finish: dark gunmetal slide with subtle roughness variation, graphite polymer frame and grip with checkering, and a single muted brass front-sight dot.
+- Markings are placeholders for review, not the owner's design: left slide "HUERFANO .45 / CAL .45 ACP", right slide "SN 00451 / PLACEHOLDER MARK".
+- No GLB and no new dependency. The model is built in the game repository through the public Babylon API. The engine is not modified.
+- Review images: `docs/screenshots/m1_1/weapon-*.png`, from the review page (`tests/visual/`), which is not part of the game build.

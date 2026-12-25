@@ -343,7 +343,7 @@ const aimStraight = async (page) => {
   }
 };
 const fireAt = async (page, shots) => {
-  // Aim is straight ahead at the hostile sentry. Fire with the keyboard binding (Enter), not synthetic mouse
+  // Aim is straight ahead at the hostile Townie. Fire with the keyboard binding (Enter), not synthetic mouse
   // clicks: Playwright's mouse events register as look input under pointer lock, which turns the view away.
   await aimStraight(page);
   // Enter also activates a focused button, so drop focus from the overlay's Start button first.
@@ -371,22 +371,23 @@ await check('First Contact: the sidearm and hostile are present when play starts
   const info = (await snapshot(page)).encounter;
   assert.equal(info.status, 'active');
   assert.equal(info.hostileAlive, true);
-  // The sentry opens fire as soon as play starts, so health may already be below full; it must not be.
-  assert.ok(info.playerHealth > 0 && info.playerHealth <= 100, `player health ${info.playerHealth}`);
+  // The Townie must not hit the player on the first frame: it needs its awareness delay and a windup first.
+  assert.equal(info.playerHealth, 100, 'no damage at the start of play');
   assert.deepEqual(info.weapon, { name: 'Huerfano .45', magazine: 7, reserve: 49 });
   assert.equal((await snapshot(page)).viewmodelBuilt, true);
-  await page.getByText('Eliminate the hostile sentry.').waitFor();
+  await page.getByText('Eliminate the Hollowed Townie.').waitFor();
+  assert.equal((await snapshot(page)).townieFigures, 1, 'one Townie figure is drawn');
   await shot(page, 'first-contact-start');
 });
 
-await check('First Contact: held sidearm fires through the engine, hits the sentry, and completes the objective', async (page) => {
+await check('First Contact: held sidearm fires through the engine, hits the Townie, and completes the objective', async (page) => {
   await page.getByRole('button', { name: 'Start' }).waitFor({ timeout: 30000 });
   await enterPlay(page);
   await page.waitForTimeout(600);
   await fireAt(page, 3);
   await waitForSuccess(page);
   const info = (await snapshot(page)).encounter;
-  assert.equal(info.hostileAlive, false, 'three hits should defeat the sentry');
+  assert.equal(info.hostileAlive, false, 'three hits should defeat the Townie');
   assert.equal(info.weapon.magazine, 4, 'each click should spend exactly one round');
   await page.getByText('Objective complete').waitFor();
   await page.getByRole('button', { name: 'Retry encounter' }).waitFor();
@@ -397,7 +398,7 @@ await check('First Contact: retry rebuilds the encounter without duplicate model
   await page.getByRole('button', { name: 'Start' }).waitFor({ timeout: 30000 });
   await enterPlay(page);
   await page.waitForTimeout(600);
-  // Keep firing until the sentry falls. Individual shots can miss at this range, so allow up to eight presses.
+  // Keep firing until the Townie falls. Individual shots can miss at this range, so allow up to eight presses.
   for (let attempt = 0; attempt < 8; attempt++) {
     await fireAt(page, 1);
     const status = (await snapshot(page)).encounter.status;
@@ -418,7 +419,7 @@ await check('First Contact: retry rebuilds the encounter without duplicate model
   await enterPlay(page);
   const info = (await snapshot(page)).encounter;
   assert.equal(info.status, 'active');
-  assert.equal(info.hostileAlive, true, 'a fresh sentry after retry');
+  assert.equal(info.hostileAlive, true, 'a fresh Townie after retry');
   assert.deepEqual(info.weapon, { name: 'Huerfano .45', magazine: 7, reserve: 49 });
   await page.waitForTimeout(600);
   await fireAt(page, 1);

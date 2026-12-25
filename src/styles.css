@@ -244,3 +244,31 @@ body {
   margin: 0 0 16px;
   color: var(--muted);
 }
+
+/* Hollowed Townie health: a thin bar under the objective, in the danger colour so it reads as hostile. */
+.fc-enemy {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0.5rem 0 0;
+}
+
+.fc-enemy span {
+  color: var(--muted);
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.fc-enemy-bar {
+  height: 0.5rem;
+  background: rgba(238, 243, 248, 0.12);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.fc-enemy-fill {
+  height: 100%;
+  width: 100%;
+  background: var(--danger);
+  transition: width 0.15s linear;
+}

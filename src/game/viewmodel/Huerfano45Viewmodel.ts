@@ -18,6 +18,7 @@ import {
 } from '../../../vendor/ethics-i-engine/engine/index.ts';
 import { buildHuerfano45Model, type Huerfano45Model } from './huerfano45Model';
 import { REST, ViewmodelPose, wallPullback } from './pose';
+import { magazineDrop, slideCycleOffset, CYCLE_SECONDS } from './mechanics';
 
 /** Rendering group the weapon draws in. The engine uses group 0 only, so this group is free. */
 export const VIEWMODEL_LAYER = 1;
@@ -47,12 +48,14 @@ export class Huerfano45Viewmodel implements System {
   private previousPitch: number | null = null;
   private drawElapsed = 0;
   private flashLeft = 0;
+  private cycleElapsed = CYCLE_SECONDS;
   private disposed = false;
 
   constructor(private readonly options: Huerfano45ViewmodelOptions) {
     this.unsubscribe = options.weapon.onFired.subscribe(() => {
       this.pose.fire();
       this.flashLeft = FLASH_SECONDS;
+      this.cycleElapsed = 0;
     });
   }
 
@@ -101,9 +104,12 @@ export class Huerfano45Viewmodel implements System {
       pullback: wallPullback(hitDistance),
     });
 
-    const { root, flash } = this.model;
+    const { root, flash, slide, magazine } = this.model;
     root.position.set(result.x, result.y, result.z);
     root.rotation.set(result.pitch, result.yaw, result.roll);
+    this.cycleElapsed = Math.min(CYCLE_SECONDS, this.cycleElapsed + frame.delta);
+    slide.position.z = slideCycleOffset(this.cycleElapsed);
+    magazine.position.y = -magazineDrop(weapon.reloadProgress);
 
     this.flashLeft = Math.max(0, this.flashLeft - frame.delta);
     flash.isVisible = this.flashLeft > 0;

@@ -21,6 +21,7 @@ import { M0_SESSION_LEVEL } from './sessionLevel.ts';
 import { FIRST_CONTACT_LOADOUT, HUERFANO_45 } from './weapons/huerfano45.ts';
 import { Huerfano45Viewmodel } from './viewmodel/Huerfano45Viewmodel.ts';
 import { FirstContactEncounter, type EncounterInfo } from './encounter/firstContact.ts';
+import { TownieVisual } from './townie/townieVisual.ts';
 import {
   installRepeatKeyGuard,
   resolveGuardedKeyboardCodes,
@@ -52,6 +53,8 @@ export interface GameAppSnapshot {
   readonly encounter: EncounterInfo | null;
   /** Whether the held sidearm model has been built for this engine. */
   readonly viewmodelBuilt: boolean;
+  /** Hollowed Townie figures built and drawn for this engine. */
+  readonly townieFigures: number;
   readonly engineVersion: string;
   readonly engineApiVersion: number;
 }
@@ -96,6 +99,7 @@ export async function createGameApp(options: GameAppOptions): Promise<GameApp> {
   let cleanups: (() => void)[] = [];
   let encounter: FirstContactEncounter | null = null;
   let viewmodel: Huerfano45Viewmodel | null = null;
+  let townie: TownieVisual | null = null;
   // Weapon bindings are merged in: the engine's first-person defaults do not include them.
   const effectiveBindings: BindingMap = { ...DEFAULT_FIRST_PERSON_BINDINGS, ...DEFAULT_WEAPON_BINDINGS, ...bindings };
 
@@ -231,19 +235,27 @@ export async function createGameApp(options: GameAppOptions): Promise<GameApp> {
           weapon: combat.weapons.controller,
           drawSeconds: HUERFANO_45.drawSeconds ?? 0,
         });
+        townie = new TownieVisual({
+          getScene: () => parts.renderer.scene,
+          entities: parts.entities,
+          damage: combat.damage,
+        });
         encounter = new FirstContactEncounter({
           parts,
           combat,
           container,
+          visual: townie,
           onRetry: handleRestart,
         });
         cleanups.push(() => {
           encounter?.dispose();
           encounter = null;
+          townie?.dispose();
+          townie = null;
           viewmodel?.dispose();
           viewmodel = null;
         });
-        return [...combat.systems, viewmodel];
+        return [...combat.systems, viewmodel, townie];
       },
     });
 
@@ -327,6 +339,7 @@ export async function createGameApp(options: GameAppOptions): Promise<GameApp> {
         forwardHeld: false,
         encounter: null,
         viewmodelBuilt: false,
+        townieFigures: 0,
         engineVersion: ENGINE_VERSION,
         engineApiVersion: ENGINE_API_VERSION,
       };
@@ -348,6 +361,7 @@ export async function createGameApp(options: GameAppOptions): Promise<GameApp> {
       forwardHeld: engine.input.isDown(PlayerAction.Forward),
       encounter: encounter?.info() ?? null,
       viewmodelBuilt: viewmodel?.built ?? false,
+      townieFigures: townie?.figureCount ?? 0,
       engineVersion: ENGINE_VERSION,
       engineApiVersion: ENGINE_API_VERSION,
     };

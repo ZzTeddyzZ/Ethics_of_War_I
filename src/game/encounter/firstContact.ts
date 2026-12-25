@@ -9,53 +9,28 @@
  */
 import {
   Health,
+  Visual,
   health,
   vec3,
   type CombatFramework,
   type DamageEvent,
-  type EnemyDefinition,
   type FirstPersonParts,
-  type HitscanSpec,
   type HudWidget,
-  type WeaponDefinition,
 } from '../../../vendor/ethics-i-engine/engine/index.ts';
 import { HUERFANO_45_NAME } from '../weapons/huerfano45.ts';
+import { TOWNIE } from '../townie/townieDefinition.ts';
+import { townieStates } from '../townie/townieStates.ts';
+import type { TownieVisual } from '../townie/townieVisual.ts';
 import { EncounterState, type EncounterStatus } from './firstContactState';
 
 export type { EncounterStatus };
 
 export const PLAYER_HEALTH = 100;
-/** The hostile takes three sidearm hits (40 damage each) to defeat. */
-export const HOSTILE_HEALTH = 100;
+/** The Townie's health and its reactions are defined in townieDefinition.ts. */
 /** Straight ahead of the start point (0,0,-7.5), 6.5 m away, with clear sight over the floor and no cover in between. */
 export const HOSTILE_POSITION = vec3(0, 0, -1);
 /** Facing back toward the player's start point, 180 degrees. */
 export const HOSTILE_YAW_DEGREES = 180;
-
-const HOSTILE_SHOT: HitscanSpec = { behaviour: 'hitscan', damage: 7, range: 60 };
-const HOSTILE_WEAPON: WeaponDefinition = {
-  id: 'hostile-sidearm',
-  name: 'Hostile sidearm',
-  primary: {
-    fire: HOSTILE_SHOT,
-    trigger: 'single',
-    rate: 100,
-    spread: { degrees: 1.2 },
-  },
-};
-
-/** The one enemy archetype: a stationary sentry that watches, then shoots. */
-export const HOSTILE_SENTRY: EnemyDefinition = {
-  id: 'hostile-sentry',
-  name: 'Hostile sentry',
-  health: HOSTILE_HEALTH,
-  movement: {},
-  perception: { range: 26, fov: 110, reaction: 0.35, memory: 4 },
-  attack: { weapon: HOSTILE_WEAPON, range: 30, aimError: 3 },
-  holdsPosition: true,
-  searchTime: 3,
-  appearance: { body: 'enemyBody', visor: 'enemyVisor', dissolve: 'enemyDissolve' },
-};
 
 export interface EncounterInfo {
   readonly status: EncounterStatus;
@@ -64,7 +39,7 @@ export interface EncounterInfo {
   readonly weapon: { readonly name: string; readonly magazine: number; readonly reserve: number } | null;
 }
 
-export const OBJECTIVE_TEXT = 'Eliminate the hostile sentry.';
+export const OBJECTIVE_TEXT = 'Eliminate the Hollowed Townie.';
 const HUD_ID = 'first-contact';
 const RESULT_CLASS = 'fc-result';
 const RETRY_KEY = 'KeyR';
@@ -73,6 +48,8 @@ export interface FirstContactOptions {
   readonly parts: FirstPersonParts;
   readonly combat: CombatFramework;
   readonly container: HTMLElement;
+  /** Shows the Townie and keeps its body in step with its AI. Owned by the app, not disposed here. */
+  readonly visual: TownieVisual;
   /** Called to rebuild the encounter from a clean state. */
   readonly onRetry: () => void;
 }
@@ -97,7 +74,12 @@ export class FirstContactEncounter {
     player.entity.set(Health, health(PLAYER_HEALTH));
     this.playerId = player.entity.id;
 
-    const agent = combat.enemies.spawn({ enemy: HOSTILE_SENTRY, position: HOSTILE_POSITION, yaw: HOSTILE_YAW_DEGREES });
+    // The Townie's states replace the engine's standard set for this encounter only.
+    combat.enemies.states = townieStates;
+    const agent = combat.enemies.spawn({ enemy: TOWNIE, position: HOSTILE_POSITION, yaw: HOSTILE_YAW_DEGREES });
+    // The figure replaces the engine's placeholder body, so the placeholder is removed.
+    agent.entity.remove(Visual);
+    options.visual.attach(agent);
     this.hostileId = agent.entity.id;
 
     this.unsubscribeDamage = combat.damage.onDeath.subscribe((event: DamageEvent) => {
@@ -105,10 +87,12 @@ export class FirstContactEncounter {
       else if (event.targetId === this.playerId) this.conclude('fail');
     });
 
+    const hostileEntity = agent.entity;
     const objective = createObjectiveWidget({
       describe: () => this.describe(),
       rounds: () => combat.weapons.controller.ammo,
       playerHealth: () => player.entity.get(Health),
+      hostileHealth: () => hostileEntity.get(Health),
     });
     this.hud = objective.widget;
     this.refreshHud = objective.refresh;
@@ -177,7 +161,7 @@ export class FirstContactEncounter {
     const status = this.state.status;
     const detail =
       status === 'success'
-        ? 'Hostile sentry eliminated. Press R to retry.'
+        ? 'The Hollowed Townie is down. Press R to retry.'
         : status === 'failure'
           ? 'You were overwhelmed. Press R to retry.'
           : status === 'active'
@@ -189,8 +173,8 @@ export class FirstContactEncounter {
   private conclude(outcome: 'succeed' | 'fail'): void {
     const changed = outcome === 'succeed' ? this.state.succeed() : this.state.fail();
     if (!changed) return;
-    // Stop the sentry and freeze the player; the result panel explains what happened.
-    this.options.combat.enemies.clear();
+    // Freeze the player. The Townie is not removed here: a dead Townie collapses, then the engine
+    // removes its entity, and the visual layer releases the figure.
     this.options.parts.input.setEnabled(false);
     this.showResult();
     this.syncHud();
@@ -225,6 +209,7 @@ interface ObjectiveSources {
   describe(): { objective: string; detail: string; status: EncounterStatus };
   rounds(): { readonly magazine: number; readonly reserve: number } | null;
   playerHealth(): { readonly current: number; readonly max: number } | undefined;
+  hostileHealth(): { readonly current: number; readonly max: number } | undefined;
 }
 
 /** The objective, ammunition, and health readout. `refresh` pulls the latest values into the DOM. */
@@ -239,7 +224,17 @@ function createObjectiveWidget(sources: ObjectiveSources): { widget: HudWidget; 
   ammo.className = 'fc-ammo';
   const vitals = document.createElement('p');
   vitals.className = 'fc-vitals';
-  element.append(objective, detail, ammo, vitals);
+  const hostile = document.createElement('div');
+  hostile.className = 'fc-enemy';
+  const hostileLabel = document.createElement('span');
+  hostileLabel.textContent = 'Hollowed Townie';
+  const bar = document.createElement('div');
+  bar.className = 'fc-enemy-bar';
+  const fill = document.createElement('div');
+  fill.className = 'fc-enemy-fill';
+  bar.append(fill);
+  hostile.append(hostileLabel, bar);
+  element.append(objective, detail, hostile, ammo, vitals);
 
   const refresh = (): void => {
     const { objective: text, detail: note, status } = sources.describe();
@@ -250,6 +245,10 @@ function createObjectiveWidget(sources: ObjectiveSources): { widget: HudWidget; 
     ammo.textContent = rounds ? `${HUERFANO_45_NAME}  ${rounds.magazine} / ${rounds.reserve}` : HUERFANO_45_NAME;
     const current = sources.playerHealth();
     vitals.textContent = current ? `Health ${Math.max(0, current.current)} / ${current.max}` : '';
+    const enemy = sources.hostileHealth();
+    const share = enemy && enemy.max > 0 ? Math.max(0, enemy.current) / enemy.max : 0;
+    fill.style.width = `${Math.round(share * 100)}%`;
+    hostile.hidden = !enemy;
   };
 
   return { widget: { element, update: refresh }, refresh };
